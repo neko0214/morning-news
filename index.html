@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>아침 소식</title>
+<meta name="description" content="매일 아침 그룹에 보낼 인사글과 카드를 만들어 줍니다.">
+<meta name="theme-color" content="#14604a">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gowun+Batang:wght@400;700&family=Nanum+Pen+Script&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="leaf">
+  <div class="binding"><i></i><i></i></div>
+  <p class="app">아침 소식</p>
+  <div class="date">
+    <button id="prev" aria-label="하루 전">‹</button>
+    <div><p id="ym"></p><h1 id="day"></h1><p id="wd"></p></div>
+    <button id="next" aria-label="하루 뒤">›</button>
+  </div>
+  <button id="today" class="text" hidden>오늘로 돌아가기</button>
+  <nav id="groups" aria-label="그룹"></nav>
+  <div class="tools"><button id="addGroup" class="text">그룹 추가</button><button id="editGroup" class="text">이름·삭제</button><button id="openLog" class="text">상태 점검</button></div>
+</aside>
+<main id="main"></main>
+<div id="bar"></div>
+<div id="toast" role="status"></div>
+
+<dialog id="dGroup"><form method="dialog">
+  <h2 id="gTitle">그룹 추가</h2>
+  <label>그룹 이름<input id="gName" maxlength="20" placeholder="예: 가족방"></label>
+  <fieldset id="gKind"><legend>보낼 것</legend>
+    <label class="opt"><input type="radio" name="kind" value="music" checked>글귀와 노래</label>
+    <label class="opt"><input type="radio" name="kind" value="card">명언 카드와 날씨 카드</label></fieldset>
+  <div class="row"><button type="button" id="gDel" class="danger">그룹 삭제</button><span></span><button value="no">닫기</button><button type="button" id="gSave" class="main">저장</button></div>
+</form></dialog>
+
+<dialog id="dLog"><form method="dialog">
+  <h2>상태 점검</h2>
+  <ul id="checks"></ul>
+  <h3>오류 기록</h3>
+  <pre id="log"></pre>
+  <div class="row"><button type="button" id="logClear" class="text">기록 비우기</button><button type="button" id="logCopy" class="text">기록 복사</button><span></span><button type="button" id="recheck">다시 점검</button><button value="no" class="main">닫기</button></div>
+</form></dialog>
+<input type="file" id="photo" accept="image/*" hidden>
+<script src="data.js"></script><script src="songs.js"></script><script src="map.js"></script><script src="cards.js"></script><script src="app.js"></script>
+</body>
+</html>

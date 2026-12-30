@@ -1,0 +1,321 @@
+"use strict";
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+
+/* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
+const LOGKEY = "morning.log";
+function log(where, err) {
+  const line = `${new Date().toLocaleString("ko-KR")} [${where}] ${err && err.name ? err.name + ": " : ""}${err && err.message || err}`;
+  try { const a = JSON.parse(localStorage.getItem(LOGKEY) || "[]"); a.push(line); localStorage.setItem(LOGKEY, JSON.stringify(a.slice(-60))); } catch (e) { console.error(e); }
+  console.warn(line);
+}
+const readLog = () => { try { return JSON.parse(localStorage.getItem(LOGKEY) || "[]"); } catch { return []; } };
+addEventListener("error", e => log("화면", e.error || `${e.message} (${e.filename}:${e.lineno})`));
+addEventListener("unhandledrejection", e => log("비동기", e.reason));
+
+/* 저장 */
+const KEY = "morning.v1";
+const DEFAULT = () => ({ groups: [{ id: "g1", name: "글귀와 노래", kind: "music" }, { id: "g2", name: "카드와 날씨", kind: "card" }], cur: "g1", edits: {}, songs: [] });
+function parseStore(raw) {
+  if (!raw) return DEFAULT();
+  const s = JSON.parse(raw);
+  if (!Array.isArray(s.groups) || !s.groups.length || typeof s.edits !== "object") throw new Error("저장 내용의 모양이 맞지 않음");
+  return Object.assign(DEFAULT(), s);
+}
+let S;
+try { S = parseStore(localStorage.getItem(KEY)); }
+catch (e) { log("저장 읽기", e); try { localStorage.setItem(KEY + ".broken", localStorage.getItem(KEY)); } catch {} S = DEFAULT(); }
+function save() {
+  const keep = Object.keys(S.edits).sort().slice(-60); // 지난 수정은 60개까지만
+  S.edits = Object.fromEntries(keep.map(k => [k, S.edits[k]]));
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { log("저장", e); toast("저장하지 못했습니다. 상태 점검을 확인해 주세요."); }
+}
+
+/* 날짜 */
+const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const plus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dayNo = d => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+let D = today(), openedOn = ymd(D);
+
+/* 글 만들기 */
+const mod = (a, n) => ((a % n) + n) % n;
+function shuffled(arr, seed) { const a = [...arr], r = rng(seed); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const season = d => ["겨울", "겨울", "봄", "봄", "봄", "여름", "여름", "여름", "가을", "가을", "가을", "겨울"][d.getMonth()];
+const occasion = d => d.getMonth() === 11 && d.getDate() >= 26 ? "연말" : d.getMonth() === 0 && d.getDate() <= 7 ? "새해" : "";
+function quotesFor(d, turn, shift = 0) {
+  const oc = occasion(d), pool = oc === "연말" ? QUOTES_YEAREND : oc === "새해" ? QUOTES_NEWYEAR : QUOTES;
+  const list = shuffled(pool, 7 + (oc ? 0 : 1)), base = (dayNo(d) + turn) * 3 + shift;
+  return [0, 1, 2].map(i => { const [q, a, m] = list[mod(base + i, list.length)]; return { q, a, m }; });
+}
+const COUNT = ["", "하루", "이틀", "사흘", "나흘", "닷새", "엿새"];
+function openers(d) {
+  const out = [], md = `${d.getMonth() + 1}-${d.getDate()}`, l = lunar(d);
+  if (OPEN_FIXED[md]) out.push(OPEN_FIXED[md]);
+  if (!l.leap && LUNAR_DAYS[`${l.m}-${l.d}`]) out.push(LUNAR_DAYS[`${l.m}-${l.d}`]);
+  if (occasion(d) === "연말") out.push(d.getDate() === 31 ? "올해의 마지막 날입니다.\n한 해 동안 참 애쓰셨습니다." : `어느덧 올해도 ${COUNT[32 - d.getDate()]}밖에 남지 않았습니다.`);
+  if (occasion(d) === "새해" && d.getDate() > 1) out.push(`새해가 밝고 ${["", "이튿날", "사흘째", "나흘째", "닷새째", "엿새째", "이레째"][d.getDate() - 1]} 아침입니다.`);
+  const n = dayNo(d), w = OPEN_DAY[d.getDay()], m = OPEN_MONTH[d.getMonth()];
+  out.push(w[Math.floor(n / 7) % 2], m[n % 2], w[(Math.floor(n / 7) + 1) % 2]);
+  return out.slice(0, 3);
+}
+const quoteLine = s => `“${s.q}”${s.a ? `\n- ${s.a}` : ""}`;
+function bodyFor(d, s, i) {
+  const w = WISH[s.m];
+  return `🌿 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 🌿\n좋은 아침입니다 ☀️\n\n${quoteLine(s)}\n\n${openers(d)[i]}\n\n${w[(dayNo(d) + i) % w.length]}`;
+}
+function songsFor(d, mood, turn) {
+  const sea = season(d), oc = occasion(d) || (d.getMonth() === 11 && d.getDate() >= 20 ? "연말" : ""), seasons = ["봄", "여름", "가을", "겨울"];
+  const r = rng(dayNo(d) * 13 + turn * 101 + mood.length);
+  return SONGS.filter(s => { const ss = s.m.filter(x => seasons.includes(x)); return !ss.length || ss.includes(sea); })
+    .filter(s => oc === "연말" || !(s.m[0] === "연말" && s.m.length === 1))
+    .map(s => ({ s, v: r() * 2.4 + (s.m.includes(mood) ? 2 : 0) + (oc && s.m.includes(oc) ? 1 : 0) + (s.m.includes(sea) ? 1 : 0) }))
+    .sort((a, b) => b.v - a.v).slice(0, 3).map(x => x.s);
+}
+const songUrl = s => `https://youtu.be/${s.id}`;
+const songText = s => s ? `\n\n🎧 오늘의 노래는\n${s.t}${s.a ? ` - ${s.a}` : ""}\n${songUrl(s)}` : "";
+function ytId(u) { const m = String(u).trim().match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})(?![\w-])/); return m && /youtu/.test(u) ? m[1] : null; }
+
+/* 날씨 */
+const WKEY = "morning.weather";
+let W = null, wErr = "", wWait = null;
+function shapeWeather(j) {
+  const out = {};
+  j.forEach((c, i) => c.daily.time.forEach((t, k) => {
+    if (c.daily.temperature_2m_min[k] == null || c.daily.temperature_2m_max[k] == null) return;
+    (out[t] ||= [])[i] = { name: CITIES[i][0], min: Math.round(c.daily.temperature_2m_min[k]) + 0, max: Math.round(c.daily.temperature_2m_max[k]) + 0, amCode: c.hourly.weather_code[k * 24 + 8], pmCode: c.hourly.weather_code[k * 24 + 15] };
+  }));
+  for (const t in out) if (out[t].filter(Boolean).length !== CITIES.length) delete out[t];
+  return out;
+}
+async function loadWeather(force) {
+  if (!W) try { W = JSON.parse(localStorage.getItem(WKEY)); } catch (e) { log("날씨 저장본", e); }
+  if (!force && W && Date.now() - W.at < 36e5) return W;
+  if (wWait) return wWait;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${CITIES.map(c => c[1])}&longitude=${CITIES.map(c => c[2])}&daily=temperature_2m_max,temperature_2m_min&hourly=weather_code&timezone=Asia%2FSeoul&forecast_days=7`;
+  return wWait = (async () => {
+    for (let n = 1; n <= 3; n++) {
+      try {
+        const r = await fetch(url, { signal: AbortSignal.timeout(9000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
+        W = { at: Date.now(), days: shapeWeather(await r.json()) }; wErr = "";
+        try { localStorage.setItem(WKEY, JSON.stringify(W)); } catch (e) { log("날씨 저장", e); }
+        return W;
+      } catch (e) { wErr = e.message; log(`날씨 ${n}번째 시도`, e); if (n < 3) await new Promise(s => setTimeout(s, n * 1200)); }
+    }
+    return W;
+  })().finally(() => { wWait = null; });
+}
+const weatherOf = d => W && W.days && W.days[ymd(d)] || null;
+
+/* 글꼴: 그림에 쓸 글자를 먼저 받는다 */
+async function loadFonts(text) {
+  const t = text + "0123456789월일요음력윤년오전후날씨아침최저낮고-°" + DAYS + HANJA + CITIES.map(c => c[0]).join("");
+  const r = await Promise.allSettled([`700 40px "Pretendard Variable"`, `400 40px ${F.serif}`, `700 40px ${F.serif}`, `400 40px ${F.pen}`, `400 40px ${F.num}`].map(f => Promise.race([document.fonts.load(f, t), new Promise((_, no) => setTimeout(() => no(new Error("8초 안에 받지 못함")), 8000))])));
+  r.forEach((x, i) => { if (x.status === "rejected") log("글꼴 " + ["Pretendard", "바탕", "바탕 굵게", "손글씨", "숫자"][i], x.reason); });
+}
+F.sans = `"Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif`;
+
+/* 화면 */
+let photo = null;
+const group = () => S.groups.find(g => g.id === S.cur) || S.groups[0];
+const ekey = () => `${ymd(D)}|${group().id}`;
+const E = () => S.edits[ekey()] || {};
+const setE = p => { S.edits[ekey()] = Object.assign({}, E(), p); save(); };
+let toastT;
+function toast(t) { const n = $("#toast"); n.textContent = t; n.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => n.classList.remove("on"), 3200); }
+
+function current() {
+  const g = group(), e = E(), turn = e.turn || 0, sel = e.sel || 0, shift = S.groups.indexOf(g) * 9;
+  const samples = quotesFor(D, turn, occasion(D) ? S.groups.indexOf(g) * 3 : shift);
+  if (g.kind === "music") {
+    const body = (e.text || {})[`${turn}.${sel}`] ?? bodyFor(D, samples[sel], sel);
+    const songs = songsFor(D, samples[sel].m, e.sTurn || 0);
+    const song = e.own && e.song === "own" ? e.own : songs[+e.song] || songs[0];
+    return { g, e, turn, sel, samples, body, songs, song, full: body + songText(song) };
+  }
+  const cards = samples.map((s, i) => Object.assign({}, s, (e.card || {})[`${turn}.${i}`]));
+  return { g, e, turn, sel, samples, cards, wsel: e.wsel || 0 };
+}
+
+function render() {
+  document.documentElement.style.setProperty("--ink", inkOf(D));
+  $('meta[name="theme-color"]').content = inkOf(D);
+  const l = lunar(D), diff = dayNo(D) - dayNo(today());
+  $("#ym").textContent = `${D.getFullYear()}년 ${D.getMonth() + 1}월`;
+  $("#day").textContent = D.getDate();
+  $("#wd").textContent = `${DAYS[D.getDay()]}요일 · 음력 ${l.leap ? "윤" : ""}${l.m}월 ${l.d}일` + (diff === 0 ? " · 오늘" : diff === 1 ? " · 내일" : "");
+  $("#today").hidden = diff === 0;
+  $("#groups").replaceChildren(...S.groups.map(g => {
+    const sent = (S.edits[`${ymd(D)}|${g.id}`] || {}).sent;
+    const b = el("button", { onclick: () => { S.cur = g.id; photo = null; save(); render(); } }, g.name, el("small", { textContent: sent ? `${sent}에 보내기 누름` : g.kind === "music" ? "글과 노래" : "카드 두 장" }));
+    b.setAttribute("aria-current", g.id === group().id); return b;
+  }));
+  group().kind === "music" ? renderMusic() : renderCards();
+}
+const pick = (on, fn, ...kids) => { const b = el("button", { className: "pick", onclick: fn }, ...kids); b.setAttribute("aria-pressed", on); return b; };
+
+function renderMusic() {
+  const c = current(), m = $("#main");
+  const bubble = el("div", { className: "bubble", textContent: c.full });
+  const ta = el("textarea", { rows: 13, value: c.body, id: "body" });
+  ta.setAttribute("aria-label", "보낼 글");
+  ta.oninput = () => { setE({ text: Object.assign({}, E().text, { [`${c.turn}.${c.sel}`]: ta.value }) }); bubble.textContent = current().full; };
+  const songRow = (s, on, val) => {
+    const a = el("a", { href: songUrl(s), target: "_blank", rel: "noopener", textContent: "듣기" }); a.setAttribute("aria-label", `${s.t} 듣기`);
+    return el("div", { className: "song" }, pick(on, () => { setE({ song: val }); render(); }, el("b", { textContent: s.t }), el("small", { textContent: s.a || "내가 넣은 노래" })), a);
+  };
+  const url = el("input", { placeholder: "https://youtu.be/...", id: "ownUrl", inputMode: "url" }), name = el("input", { placeholder: "예: 걱정말아요 그대 - 이적", id: "ownName" });
+  const songSec = el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "어울리는 노래 세 곡" }), el("button", { className: "text", id: "moreSong", textContent: "다른 노래", onclick: () => { setE({ sTurn: (c.e.sTurn || 0) + 1, song: 0 }); render(); } })),
+    ...c.songs.map((s, i) => songRow(s, c.song === s, i)), ...(c.e.own ? [songRow(c.e.own, c.song === c.e.own, "own")] : []),
+    el("details", {}, el("summary", { textContent: "내 노래 넣기", style: "padding:12px;cursor:pointer" }), el("label", {}, "유튜브 주소", url), el("label", {}, "노래 이름", name),
+      el("div", { className: "acts" }, el("button", { id: "ownAdd", textContent: "이 노래로 바꾸기", onclick: () => { const id = ytId(url.value); if (!id) return toast("유튜브 주소가 아닙니다. 공유 버튼에서 복사한 주소를 넣어 주세요."); setE({ own: { t: name.value.trim() || "오늘의 노래", a: "", m: [], id }, song: "own" }); render(); } }))));
+  m.replaceChildren(el("div", { className: "two" },
+    el("div", {},
+      el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "글귀 고르기" }), el("button", { className: "text", id: "more", textContent: "다른 글귀 셋", onclick: () => { setE({ turn: c.turn + 1, sel: 0, song: 0 }); render(); } })),
+        ...c.samples.map((s, i) => pick(i === c.sel, () => { setE({ sel: i, song: E().song === "own" ? "own" : 0 }); render(); }, el("b", { textContent: s.q }), el("small", { textContent: s.a || "지은이 없음" })))),
+      el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "글 고치기" }), el("button", { className: "text", id: "reset", textContent: "처음 글로", onclick: () => { const t = Object.assign({}, E().text); delete t[`${c.turn}.${c.sel}`]; setE({ text: t }); render(); } })), ta), songSec),
+    el("section", { className: "sticky" }, el("div", { className: "head" }, el("h2", { textContent: "이렇게 갑니다" })), el("div", { className: "chat" }, el("p", { className: "who", textContent: c.g.name }), bubble))));
+  bar([["보내기", sendText, 1], ["글 복사", () => copyText(current().full, "복사했습니다. 단톡방에 붙여 넣으세요.")]]);
+}
+
+let shots = {}, drawNo = 0;
+const canvas = () => el("canvas", { width: CW, height: CH });
+function renderCards() {
+  const c = current(), m = $("#main"), cur = c.cards[c.sel];
+  const strip = (id, names, sel, fn) => { const s = el("div", { className: "strip", id }, ...names.map((n, i) => { const cv = canvas(); cv.setAttribute("role", "img"); cv.setAttribute("aria-label", n + " 카드"); const b = el("button", { onclick: () => fn(i) }, cv, n); b.setAttribute("aria-pressed", i === sel); return b; })); return s; };
+  const sx = $("#cards")?.scrollLeft || 0, wx = $("#weathers")?.scrollLeft || 0;
+  const cs = strip("cards", DESIGNS.map(d => d[1]), c.sel, i => { setE({ sel: i }); render(); });
+  const ws = strip("weathers", WEATHERS.map(w => w[1]), c.wsel, i => { setE({ wsel: i }); render(); });
+  const q = el("textarea", { rows: 3, value: cur.q, id: "cq" }), a = el("input", { value: cur.a, id: "ca", placeholder: "비워 두면 안 나옵니다" });
+  let t; const change = () => { const k = `${c.turn}.${c.sel}`; setE({ card: Object.assign({}, E().card, { [k]: { q: q.value, a: a.value } }) }); clearTimeout(t); shots = {}; t = setTimeout(paint, 250); };
+  q.oninput = a.oninput = change;
+  const canPhoto = c.sel > 0;
+  m.replaceChildren(
+    el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "명언 카드 고르기" }), el("button", { className: "text", id: "more", textContent: "다른 글귀 셋", onclick: () => { setE({ turn: c.turn + 1 }); render(); } })), cs,
+      el("div", { className: "two" }, el("div", {}, el("label", {}, "카드 글귀", q), el("label", {}, "말한 사람", a)),
+        el("div", { className: "acts", style: "align-content:end" },
+          ...(canPhoto ? [el("button", { id: "pickPhoto", textContent: photo ? "사진 바꾸기" : "내 사진을 배경으로", onclick: () => $("#photo").click() })] : []), ...(canPhoto && photo ? [el("button", { textContent: "사진 빼기", onclick: () => { photo = null; render(); } })] : []),
+          el("button", { id: "saveQ", textContent: "카드 저장", onclick: () => download(0) }), el("button", { id: "copyQ", textContent: "카드 복사", onclick: () => copyImage(0) })))),
+    el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "날씨 카드 고르기" }), el("button", { className: "text", id: "reW", textContent: "날씨 새로 받기", onclick: async () => { toast("날씨를 받고 있습니다."); await loadWeather(true); await paint(); toast(wErr ? "날씨를 받지 못했습니다: " + wErr : "새 날씨로 바꿨습니다."); } })), el("p", { id: "wNote", style: "margin-bottom:8px" }), ws,
+      el("div", { className: "acts" }, el("button", { id: "saveW", textContent: "날씨 저장", onclick: () => download(1) }), el("button", { id: "copyW", textContent: "날씨 복사", onclick: () => copyImage(1) }))));
+  cs.scrollLeft = sx; ws.scrollLeft = wx;
+  bar([["두 장 보내기", sendCards, 1], ["두 장 저장", async () => { await download(0); await download(1); }]]);
+  shots = {}; paint();
+}
+async function paint() {
+  if (group().kind !== "card") return;
+  const no = ++drawNo, c = current(), d = D;
+  await Promise.all([loadFonts(c.cards.map(x => x.q + x.a).join("")), loadWeather()]);
+  if (no !== drawNo || !$("#cards")) return;
+  const qs = [...document.querySelectorAll("#cards canvas")], wsx = [...document.querySelectorAll("#weathers canvas")], w = weatherOf(d);
+  DESIGNS.forEach(([k], i) => CARD[k](qs[i].getContext("2d"), d, c.cards[i].q, c.cards[i].a, i ? photo : null));
+  WEATHERS.forEach(([k], i) => drawWeather(wsx[i].getContext("2d"), k, d, w));
+  $("#wNote").textContent = !w ? (wErr ? `날씨를 받지 못했습니다: ${wErr}` : "예보는 오늘부터 이레 동안만 나옵니다.") : `${new Date(W.at).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}에 받은 예보${wErr ? " (새로 받지 못해 지난 예보를 씁니다)" : ""}`;
+  const blob = cv => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error("그림을 파일로 만들지 못함")), "image/png"));
+  // 공유 버튼을 누른 순간 바로 쓸 수 있게 미리 만들어 둔다
+  const files = await Promise.all([blob(qs[c.sel]), blob(wsx[c.wsel])]);
+  if (no !== drawNo) return;
+  shots = { 0: new File([files[0]], `${ymd(d)}-명언.png`, { type: "image/png" }), 1: w ? new File([files[1]], `${ymd(d)}-날씨.png`, { type: "image/png" }) : null, ready: true };
+}
+
+function bar(items) { $("#bar").replaceChildren(...items.map(([t, fn, main]) => el("button", { textContent: t, className: main ? "main" : "", onclick: fn }))); }
+const mark = () => { setE({ sent: new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }) }); render(); };
+async function copyText(t, msg) {
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) {
+    log("글 복사", e);
+    const x = el("textarea", { value: t, style: "position:fixed;top:0;opacity:0" }); document.body.append(x); x.select();
+    const ok = document.execCommand("copy"); x.remove();
+    if (!ok) { toast("복사가 막혀 있습니다. 글을 길게 눌러 복사해 주세요."); return false; }
+  }
+  if (msg) toast(msg); return true;
+}
+async function sendText() {
+  const text = current().full;
+  if (navigator.share) {
+    try { await navigator.share({ text }); mark(); return; }
+    catch (e) { if (e.name === "AbortError") return; log("공유", e); }
+  }
+  if (await copyText(text, "이 기기는 바로 공유가 안 됩니다. 글을 복사했으니 단톡방에 붙여 넣으세요.")) mark();
+}
+async function sendCards() {
+  if (!shots.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
+  const files = [shots[0], shots[1]].filter(Boolean);
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); mark(); return; }
+    catch (e) { if (e.name === "AbortError") return; log("카드 공유", e); }
+  }
+  await download(0); if (shots[1]) await download(1);
+  mark(); toast("이 기기는 바로 공유가 안 됩니다. 저장한 카드를 단톡방에 끌어다 놓으세요.");
+}
+async function download(i) {
+  if (!shots.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
+  if (!shots[i]) return toast("이 날짜의 날씨 예보가 없습니다.");
+  const u = URL.createObjectURL(shots[i]), a = el("a", { href: u, download: shots[i].name }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000); await new Promise(r => setTimeout(r, 350)); toast("저장했습니다. 내려받기 폴더를 확인하세요.");
+}
+async function copyImage(i) {
+  if (!shots.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
+  if (!shots[i]) return toast("이 날짜의 날씨 예보가 없습니다.");
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([shots[i]], { type: "image/png" }) })]); toast("카드를 복사했습니다. 단톡방에서 Ctrl+V로 붙여 넣으세요."); }
+  catch (e) { log("카드 복사", e); toast("그림 복사가 막혀 있습니다. 카드 저장을 써 주세요."); }
+}
+
+$("#photo").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { photo = await createImageBitmap(f); render(); } catch (x) { log("사진 열기", x); toast("이 사진은 열 수 없습니다. JPG나 PNG로 넣어 주세요."); }
+};
+const go = n => { D = plus(D, n); photo = null; render(); };
+$("#prev").onclick = () => go(-1); $("#next").onclick = () => go(1); $("#today").onclick = () => { D = today(); render(); };
+
+/* 그룹 */
+let editing = null;
+function openGroup(g) {
+  editing = g; $("#gTitle").textContent = g ? "그룹 고치기" : "그룹 추가"; $("#gName").value = g ? g.name : ""; $("#gDel").hidden = !g || S.groups.length < 2;
+  document.querySelector(`input[name=kind][value=${g ? g.kind : "music"}]`).checked = true; $("#dGroup").showModal();
+}
+$("#addGroup").onclick = () => openGroup(null); $("#editGroup").onclick = () => openGroup(group());
+$("#gSave").onclick = () => {
+  const name = $("#gName").value.trim(), kind = document.querySelector("input[name=kind]:checked").value;
+  if (!name) return toast("그룹 이름을 적어 주세요.");
+  if (editing) { if (editing.kind !== kind) for (const k in S.edits) if (k.endsWith("|" + editing.id)) delete S.edits[k]; Object.assign(editing, { name, kind }); }
+  else { const id = "g" + Date.now(); S.groups.push({ id, name, kind }); S.cur = id; }
+  save(); $("#dGroup").close(); render();
+};
+$("#gName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#gSave").click(); } };
+$("#gDel").onclick = () => { if (!confirm(`'${editing.name}' 그룹을 지울까요?`)) return; S.groups = S.groups.filter(g => g !== editing); S.cur = S.groups[0].id; save(); $("#dGroup").close(); render(); };
+
+/* 상태 점검: 고칠 수 있는 것은 그 자리에서 다시 해 본다 */
+async function healthCheck() {
+  const out = [], add = (name, ok, why) => out.push({ name, ok, why });
+  try { localStorage.setItem("morning.t", "1"); localStorage.removeItem("morning.t"); add("저장", true, "고친 글이 이 기기에 남습니다."); } catch (e) { add("저장", false, e.message); }
+  await loadWeather(!weatherOf(today()) || !!wErr);
+  add("날씨", !wErr && !!weatherOf(today()), wErr || (weatherOf(today()) ? `${CITIES.length}개 지역 예보를 받았습니다.` : "오늘 예보가 비어 있습니다."));
+  await loadFonts("가나다");
+  const miss = [["Pretendard Variable", "본문"], ["Gowun Batang", "바탕"], ["Nanum Pen Script", "손글씨"], ["Black Han Sans", "숫자"]].filter(([f]) => ![...document.fonts].some(x => x.family.replace(/["']/g, "") === f && x.status === "loaded"));
+  add("글꼴", !miss.length, miss.length ? `받지 못한 글꼴: ${miss.map(x => x[1]).join(", ")}. 기본 글꼴로 대신 그립니다.` : "네 가지 모두 준비됐습니다.");
+  add("바로 보내기", true, navigator.share ? "공유 창으로 카톡에 보낼 수 있습니다." : "이 기기는 공유 창이 없어 복사와 저장으로 대신합니다.");
+  return out;
+}
+async function showLog() {
+  if (!$("#dLog").open) $("#dLog").showModal();
+  $("#checks").replaceChildren(el("li", {}, el("b", { textContent: "점검 중" }), "잠시만 기다려 주세요."));
+  const r = await healthCheck();
+  $("#checks").replaceChildren(...r.map(x => el("li", {}, el("b", { className: x.ok ? "ok" : "bad", textContent: x.ok ? "정상" : "문제" }), `${x.name}: ${x.why}`)));
+  $("#log").textContent = readLog().slice().reverse().join("\n") || "기록된 오류가 없습니다.";
+}
+$("#openLog").onclick = showLog; $("#recheck").onclick = showLog;
+$("#logCopy").onclick = () => copyText(readLog().join("\n") || "기록된 오류가 없습니다.", "기록을 복사했습니다.");
+$("#logClear").onclick = () => { localStorage.removeItem(LOGKEY); $("#log").textContent = "기록된 오류가 없습니다."; };
+
+/* 켜 둔 채 날이 바뀌면 새 날짜로 넘긴다 */
+function rollover() { const t = ymd(today()); if (t !== openedOn) { if (ymd(D) === openedOn) D = today(); openedOn = t; render(); } }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) rollover(); }); setInterval(rollover, 60000);
+
+if (location.protocol.startsWith("http")) {
+  document.head.append(el("link", { rel: "manifest", href: "manifest.webmanifest" }));
+  if ("serviceWorker" in navigator && !location.search.includes("selftest")) navigator.serviceWorker.register("sw.js").catch(e => log("오프라인 준비", e));
+}
+render();
+if (location.search.includes("selftest")) document.head.append(el("script", { src: "검사/selftest.js" }));
