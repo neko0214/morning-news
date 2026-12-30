@@ -8,6 +8,8 @@
 <meta name="theme-color" content="#14604a">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="아침 소식">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gowun+Batang:wght@400;700&family=Nanum+Pen+Script&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -23,7 +25,7 @@
   </div>
   <button id="today" class="text" hidden>오늘로 돌아가기</button>
   <nav id="groups" aria-label="그룹"></nav>
-  <div class="tools"><button id="addGroup" class="text">그룹 추가</button><button id="editGroup" class="text">이름·삭제</button><button id="delGroups" class="text">그룹 삭제</button><button id="openLog" class="text">상태 점검</button></div>
+  <div class="tools"><button id="addGroup" class="text">그룹 추가</button><button id="editGroup" class="text">이름·삭제</button><button id="delGroups" class="text">그룹 삭제</button><button id="openInst" class="text">홈 화면에 추가</button><button id="openLog" class="text">상태 점검</button></div>
 </aside>
 <main id="main"></main>
 <div id="bar"></div>
@@ -38,6 +40,14 @@
   <div id="gChips"></div>
   <label><span id="gLabel">그룹 이름</span><input id="gName" maxlength="20"></label>
   <div class="row"><button type="button" id="gDel" class="danger">그룹 삭제</button><span></span><button value="no" id="gClose">닫기</button><button type="button" id="gSave" class="main">저장</button></div>
+</form></dialog>
+
+<dialog id="dInst"><form method="dialog">
+  <h2>홈 화면에 추가</h2>
+  <p id="iWhere"></p>
+  <ol id="iSteps"></ol>
+  <p id="iElse"></p>
+  <div class="row"><button type="button" id="iCopy">주소 복사</button><span></span><button type="button" id="iOut" class="main">다른 브라우저로 열기</button><button value="no">닫기</button></div>
 </form></dialog>
 
 <dialog id="dDel"><form method="dialog">

@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 11;
+const VERSION = 12;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -523,18 +523,46 @@ async function showLog() {
   $("#checks").replaceChildren(el("li", {}, el("b", { textContent: "점검 중" }), "잠시만 기다려 주세요."));
   const r = await healthCheck();
   $("#checks").replaceChildren(...r.map(x => el("li", {}, el("b", { className: x.ok ? "ok" : "bad", textContent: x.ok ? "정상" : "문제" }), `${x.name}: ${x.why}`)));
-  $("#log").textContent = `판 ${VERSION} · ${navigator.userAgent}\n` + (readLog().slice().reverse().join("\n") || "기록된 오류가 없습니다.");
+  $("#log").textContent = `판 ${VERSION} · 바로 추가 ${askInstall ? "됨" : "안 됨"} · ${navigator.userAgent}\n` + (readLog().slice().reverse().join("\n") || "기록된 오류가 없습니다.");
 }
 $("#openLog").onclick = showLog; $("#recheck").onclick = showLog;
 $("#logCopy").onclick = () => copyText($("#log").textContent, "기록을 복사했습니다.");
 $("#logClear").onclick = () => { localStorage.removeItem(LOGKEY); $("#log").textContent = "기록된 오류가 없습니다."; };
+
+/* 홈 화면에 추가: 브라우저가 허락하면 바로 묻고, 아니면 그 기기에 맞는 순서를 보여 준다 */
+let askInstall = null;
+function installGuide(ua, touch = 0) {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1), kakao = /KAKAOTALK/i.test(ua), inapp = kakao || /NAVER\(|Instagram|FBAN|FBAV|Line\//.test(ua);
+  if (inapp) return { where: (kakao ? "카톡" : "다른 앱") + " 안에서 열려 있어 여기서는 추가할 수 없습니다.", steps: ["아래 '주소 복사'를 누릅니다.", `${ios ? "사파리" : "크롬이나 삼성 인터넷"}를 열고 주소 칸에 붙여 넣습니다.`, "열린 화면에서 '홈 화면에 추가'를 다시 누릅니다."], out: kakao };
+  if (ios) return { where: "아이폰, 아이패드에서 추가하는 순서입니다.", steps: ["공유 단추를 누릅니다. 네모에서 화살표가 위로 나온 모양이고, 화면 아래나 주소 칸 옆에 있습니다.", "목록을 위로 밀어 '홈 화면에 추가'를 누릅니다.", "오른쪽 위 '추가'를 누릅니다."] };
+  if (/SamsungBrowser/.test(ua)) return { where: "삼성 인터넷에서 추가하는 순서입니다.", steps: ["화면 오른쪽 아래의 줄 세 개(≡)를 누릅니다.", "'현재 페이지 추가'를 누릅니다.", "'홈 화면'을 고르고 '추가'를 누릅니다."] };
+  if (/Android/.test(ua)) return { where: "안드로이드 휴대폰에서 추가하는 순서입니다.", steps: ["주소 칸 오른쪽의 점 세 개(⋮)를 누릅니다.", "'홈 화면에 추가'를 누릅니다.", "'설치'나 '추가'를 누릅니다."] };
+  return { where: "컴퓨터에서는 즐겨찾기가 가장 쉽습니다.", steps: ["Ctrl 키를 누른 채 D를 누릅니다.", "'완료'를 누릅니다. 다음부터 즐겨찾기에서 엽니다."] };
+}
+const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const showInst = () => { $("#openInst").hidden = installed(); };
+function openInst() {
+  const g = installGuide(navigator.userAgent, navigator.maxTouchPoints);
+  $("#iWhere").textContent = g.where; $("#iSteps").replaceChildren(...g.steps.map(t => el("li", { textContent: t }))); $("#iOut").hidden = !g.out;
+  $("#iElse").textContent = "메뉴가 다르거나 안 되면 즐겨찾기에 넣어 두셔도 똑같이 쓸 수 있습니다."; $("#dInst").showModal();
+}
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); askInstall = e; });
+addEventListener("appinstalled", () => { askInstall = null; $("#openInst").hidden = true; toast("홈 화면에 추가했습니다."); });
+$("#openInst").onclick = async () => {
+  const ask = askInstall; askInstall = null; // 한 번 물은 신호는 다시 쓸 수 없다
+  if (!ask) return openInst();
+  try { await ask.prompt(); const r = await ask.userChoice; if (r.outcome !== "accepted") openInst(); }
+  catch (e) { log("홈 화면에 추가", e); openInst(); }
+};
+$("#iCopy").onclick = async () => { const u = location.origin + location.pathname; try { await navigator.clipboard.writeText(u); toast("주소를 복사했습니다."); } catch (e) { log("주소 복사", e); prompt("아래 주소를 길게 눌러 복사하세요.", u); } };
+$("#iOut").onclick = () => $("#cOut").onclick();
+showInst();
 
 /* 켜 둔 채 날이 바뀌면 새 날짜로 넘긴다 */
 function rollover() { const t = ymd(today()); if (t !== openedOn) { if (ymd(D) === openedOn) D = today(); openedOn = t; render(); } }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) rollover(); }); setInterval(rollover, 60000);
 
 if (location.protocol.startsWith("http")) {
-  document.head.append(el("link", { rel: "manifest", href: "manifest.webmanifest" }));
   if ("serviceWorker" in navigator && !location.search.includes("selftest")) navigator.serviceWorker.register("sw.js").catch(e => log("오프라인 준비", e));
 }
 render();
