@@ -69,6 +69,11 @@ label input,label textarea{font-weight:400;margin-top:4px}
 #toast.on{opacity:1}
 dialog{border:0;border-radius:12px;background:var(--paper);color:var(--text);padding:24px;width:min(560px,calc(100vw - 32px));margin:auto;max-height:86vh}
 dialog::backdrop{background:#0007}
+.opt small{display:block;color:var(--sub);line-height:1.3}
+#dList label{border-top:1px solid var(--line);min-height:56px;cursor:pointer}
+.opt.all{font-weight:600;min-height:52px;margin-top:8px}
+dialog button:disabled{opacity:.45;cursor:default}
+input[type=radio]{accent-color:var(--ink);width:20px;height:20px}
 #gHint{margin:16px 0 8px}
 #gChips{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
 #gChips button{font-weight:600;min-height:52px}

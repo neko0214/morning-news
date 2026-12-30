@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 5;
+const VERSION = 6;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -425,6 +425,28 @@ $("#gSave").onclick = () => {
 };
 $("#gName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#gSave").click(); } };
 $("#gDel").onclick = () => { if (!confirm(`'${editing.name}' 그룹을 지울까요?`)) return; S.groups = S.groups.filter(g => g !== editing); S.cur = "home"; save(); $("#dGroup").close(); render(); };
+
+/* 여러 그룹 한 번에 삭제 */
+function delState() {
+  const boxes = [...document.querySelectorAll("#dList input")], n = boxes.filter(b => b.checked).length, all = n === boxes.length;
+  $("#dAll").checked = all; $("#dAll").indeterminate = n > 0 && !all;
+  $("#dGo").textContent = n ? `고른 ${n}개 삭제` : "삭제"; $("#dGo").disabled = !n || all;
+  $("#dHint").textContent = all ? "그룹은 하나 이상 있어야 합니다. 남길 그룹의 체크를 풀어 주세요." : "지울 그룹을 고르세요. 보낸 이력은 그대로 남습니다.";
+}
+$("#delGroups").onclick = () => {
+  $("#dList").replaceChildren(...S.groups.map(g => { const b = el("input", { type: "checkbox", value: g.id, onchange: delState }); return el("label", { className: "opt" }, b, el("span", {}, g.name, el("small", { textContent: g.kind === "music" ? "글과 노래" : "명언과 날씨 카드" }))); }));
+  delState(); $("#dDel").showModal();
+};
+$("#dAll").onchange = e => { document.querySelectorAll("#dList input").forEach(b => { b.checked = e.target.checked; }); delState(); };
+$("#dGo").onclick = () => {
+  const ids = [...document.querySelectorAll("#dList input:checked")].map(b => b.value), gone = S.groups.filter(g => ids.includes(g.id));
+  if (!gone.length || gone.length === S.groups.length) return;
+  if (!confirm(`그룹 ${gone.length}개를 지울까요?\n${gone.map(g => g.name).join(", ")}`)) return;
+  S.groups = S.groups.filter(g => !ids.includes(g.id));
+  for (const k in S.edits) if (ids.includes(k.split("|")[1])) delete S.edits[k];
+  if (ids.includes(S.cur)) S.cur = "home";
+  save(); $("#dDel").close(); render(); toast(`그룹 ${gone.length}개를 지웠습니다.`);
+};
 
 /* 상태 점검: 고칠 수 있는 것은 그 자리에서 다시 해 본다 */
 async function healthCheck() {

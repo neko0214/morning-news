@@ -23,7 +23,7 @@
   </div>
   <button id="today" class="text" hidden>오늘로 돌아가기</button>
   <nav id="groups" aria-label="그룹"></nav>
-  <div class="tools"><button id="addGroup" class="text">그룹 추가</button><button id="editGroup" class="text">이름·삭제</button><button id="openLog" class="text">상태 점검</button></div>
+  <div class="tools"><button id="addGroup" class="text">그룹 추가</button><button id="editGroup" class="text">이름·삭제</button><button id="delGroups" class="text">그룹 삭제</button><button id="openLog" class="text">상태 점검</button></div>
 </aside>
 <main id="main"></main>
 <div id="bar"></div>
@@ -38,6 +38,14 @@
   <div id="gChips"></div>
   <label><span id="gLabel">그룹 이름</span><input id="gName" maxlength="20"></label>
   <div class="row"><button type="button" id="gDel" class="danger">그룹 삭제</button><span></span><button value="no" id="gClose">닫기</button><button type="button" id="gSave" class="main">저장</button></div>
+</form></dialog>
+
+<dialog id="dDel"><form method="dialog">
+  <h2>그룹 삭제</h2>
+  <p id="dHint"></p>
+  <label class="opt all"><input type="checkbox" id="dAll">모두 고르기</label>
+  <div id="dList"></div>
+  <div class="row"><span></span><button value="no">닫기</button><button type="button" id="dGo" class="danger"></button></div>
 </form></dialog>
 
 <dialog id="dLog"><form method="dialog">
