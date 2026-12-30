@@ -1,5 +1,5 @@
 // 새 파일을 먼저 받고, 인터넷이 안 되면 저장해 둔 것을 쓴다
-const C = "morning-10", FILES = ["./", "index.html", "style.css", "data.js", "songs.js", "map.js", "cards.js", "app.js", "icon.svg", "icon.png", "manifest.webmanifest"];
+const C = "morning-11", FILES = ["./", "index.html", "style.css", "data.js", "songs.js", "map.js", "cards.js", "app.js", "icon.svg", "icon.png", "manifest.webmanifest"];
 self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("morning-") && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {

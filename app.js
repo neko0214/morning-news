@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 10;
+const VERSION = 11;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -47,9 +47,23 @@ const mod = (a, n) => ((a % n) + n) % n;
 function shuffled(arr, seed) { const a = [...arr], r = rng(seed); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const season = d => ["겨울", "겨울", "봄", "봄", "봄", "여름", "여름", "여름", "가을", "가을", "가을", "겨울"][d.getMonth()];
 const occasion = d => d.getMonth() === 11 && d.getDate() >= 26 ? "연말" : d.getMonth() === 0 && d.getDate() <= 7 ? "새해" : "";
+// 태양 황경(도). 절기는 황경이 15도 단위를 지나는 날이다 (Meeus의 간단식, 오차 약 0.01도)
+function sunLon(ms) {
+  const T = (ms / 864e5 + 2440587.5 + 69 / 86400 - 2451545) / 36525, r = Math.PI / 180, M = (357.52911 + 35999.05029 * T) * r, om = (125.04 - 1934.136 * T) * r;
+  return mod(280.46646 + 36000.76983 * T + (1.914602 - .004817 * T) * Math.sin(M) + .019993 * Math.sin(2 * M) + .000289 * Math.sin(3 * M) - .00569 - .00478 * Math.sin(om), 360);
+}
+const termOf = d => { const t = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - 9 * 36e5, a = sunLon(t), b = sunLon(t + 864e5), k = mod(Math.ceil(a / 15) * 15, 360); return mod(b - k, 360) < 2 && a !== k ? k : -1; };
+// 오늘이 특별한 날이면 그날의 글. 설과 추석이 먼저이고, 그다음 국경일과 기념일, 다른 음력 명절, 절기 순서
+const SPECIAL = {}; // 음력 계산이 느려서 날짜마다 한 번만 한다
+function special(d) { const k = ymd(d); return k in SPECIAL ? SPECIAL[k] : SPECIAL[k] = findSpecial(d); }
+function findSpecial(d) {
+  const lk = x => { const l = lunar(x); return l.leap ? "" : `${l.m}-${l.d}`; }, l = lk(d), big = l === "1-1" || l === "8-15" ? "L" + l : lk(plus(d, 1)) === "1-1" ? "L0-0" : l === "8-14" ? "L8-14" : "";
+  return DAY_TEXT[big] || DAY_TEXT[`${d.getMonth() + 1}-${d.getDate()}`] || DAY_TEXT["L" + l] || DAY_TEXT["T" + termOf(d)] || null;
+}
 // gi: 몇 번째 그룹인지. 평소에는 계절 글귀 하나와 늘 쓰는 글귀 둘, 32일에 한 바퀴 돈다
 function quotesFor(d, turn, gi = 0) {
   const oc = occasion(d), take = (pool, seed, at) => { const [q, a, m] = shuffled(pool, seed)[mod(at, pool.length)]; return { q, a, m }; };
+  const sp = turn === 0 && special(d); if (sp) return [0, 1, 2].map(i => { const [q, m, open, wish] = sp.s[mod(i + gi, 3)]; return { q, a: "", m, open, wish }; });
   if (oc) { const at = (dayNo(d) + turn + gi) * 3; return [0, 1, 2].map(i => take(oc === "연말" ? QUOTES_YEAREND : QUOTES_NEWYEAR, 7, at + i)); }
   const n = dayNo(d) + turn * 13 + gi * 5; // '다른 글귀 셋'은 내일 나올 글이 아니라 13일 뒤 글을 보여 준다
   return [take(QUOTES_SEASON[season(d)], 5, n), take(QUOTES, 8, n * 2), take(QUOTES, 8, n * 2 + 1)];
@@ -61,7 +75,9 @@ function openers(d) {
   if (!l.leap && LUNAR_DAYS[`${l.m}-${l.d}`]) out.push(LUNAR_DAYS[`${l.m}-${l.d}`]);
   if (occasion(d) === "연말") out.push(d.getDate() === 31 ? "올해의 마지막 날입니다.\n한 해 동안 참 애쓰셨습니다." : `어느덧 올해도 ${COUNT[32 - d.getDate()]}밖에 남지 않았습니다.`);
   if (occasion(d) === "새해" && d.getDate() > 1) out.push(`새해가 밝고 ${["", "이튿날", "사흘째", "나흘째", "닷새째", "엿새째", "이레째"][d.getDate() - 1]} 아침입니다.`);
-  const n = dayNo(d), w = OPEN_DAY[d.getDay()], m = OPEN_MONTH[d.getMonth()];
+  const n = dayNo(d), oc = occasion(d) && (occasion(d) === "연말" ? OPEN_YEAREND : OPEN_NEWYEAR);
+  if (oc) out.push(oc[mod(n * 2, oc.length)], oc[mod(n * 2 + 1, oc.length)]);
+  const w = OPEN_DAY[d.getDay()], m = OPEN_MONTH[d.getMonth()];
   out.push(w[Math.floor(n / 7) % 2], m[n % 2], w[(Math.floor(n / 7) + 1) % 2]);
   return out.slice(0, 3);
 }
@@ -69,7 +85,7 @@ const hello = d => lineOf(d) || "좋은 아침입니다 ☀️"; // 인사 자�
 const quoteLine = s => `“${s.q}”${s.a ? `\n- ${s.a}` : ""}`;
 function bodyFor(d, s, i) {
   const w = WISH[s.m];
-  return `🌿 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 🌿\n${hello(d)}\n\n${quoteLine(s)}\n\n${openers(d)[i]}\n\n${w[(dayNo(d) + i) % w.length]}`;
+  return `🌿 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 🌿\n${hello(d)}\n\n${quoteLine(s)}\n\n${s.open || openers(d)[i]}\n\n${s.wish || w[(dayNo(d) + i) % w.length]}`;
 }
 function songsFor(d, mood, turn) {
   const sea = season(d), oc = occasion(d) || (d.getMonth() === 11 && d.getDate() >= 20 ? "연말" : ""), seasons = ["봄", "여름", "가을", "겨울"];
@@ -193,13 +209,12 @@ function render() {
   first.setAttribute("aria-current", isHome()); $("#editGroup").hidden = isHome();
   $("#groups").replaceChildren(first, ...S.groups.map(g => {
     const sent = E(g).sent;
-    const b = el("button", { onclick: () => { S.cur = g.id; save(); render(); } }, g.name, el("small", { textContent: (sent ? `${sent}에 보냄` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드") + (roomsOf(g).length ? ` · 방 ${roomsOf(g).length}곳` : "") }));
+    const b = el("button", { onclick: () => { S.cur = g.id; save(); render(); } }, g.name, el("small", { textContent: (sent ? `${sent}에 보냄` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드") }));
     b.setAttribute("aria-current", g.id === S.cur); return b;
   }));
   wantLine();
   if (isHome()) return renderHome();
   group().kind === "music" ? renderMusic() : renderCards();
-  $("#main").prepend(roomBox(group()));
 }
 const pick = (on, fn, ...kids) => { const b = el("button", { className: "pick", onclick: fn }, ...kids); b.setAttribute("aria-pressed", on); return b; };
 
@@ -318,11 +333,9 @@ function sendGroup(g) {
   if (!b || b.day !== ymd(D)) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
   return sendCards(b.list, g, b);
 }
-const roomsOf = g => Array.isArray(g.rooms) ? g.rooms : [];
-const roomLine = g => roomsOf(g).length ? `보낼 방 ${roomsOf(g).length}곳: ${roomsOf(g).join(", ")}` : "";
 function homeBar() {
   const left = S.groups.filter(g => !E(g).sent), n = S.groups.length;
-  if (left.length) bar([[`${left[0].name} 보내기 (${n - left.length + 1}/${n})`, () => sendGroup(left[0]), 1]], left[0]);
+  if (left.length) bar([[`${left[0].name} 보내기 (${n - left.length + 1}/${n})`, () => sendGroup(left[0]), 1]]);
   else { bar([["모두 보냈습니다", () => {}, 1]]); $("#bar button").disabled = true; }
 }
 function renderHome() {
@@ -331,13 +344,13 @@ function renderHome() {
   const rows = S.groups.map(g => {
     const e = E(g), c = current(g), body = g.kind === "music" ? el("p", { className: "peek", textContent: c.full }) : el("div", { className: "thumbs" });
     const note = el("p", { className: "note", textContent: g.kind === "music" ? "글과 노래" : "카드를 그리고 있습니다." });
-    const row = el("section", { className: "send" }, el("div", {}, el("h2", { textContent: g.name }), note, el("p", { className: "rooms", textContent: roomLine(g) || "보내는 방: 아직 안 적음" })), body,
-      el("div", { className: "acts" }, el("button", { className: e.sent ? "" : "main", textContent: e.sent ? "다시 보내기" : "보내기", onclick: () => sendGroup(g) }), el("button", { textContent: "고치기", onclick: () => { S.cur = g.id; save(); render(); scrollTo(0, 0); } }), el("button", { className: "roomBtn", textContent: roomsOf(g).length ? "방 고치기" : "방 적어 두기", onclick: () => openRooms(g) }), ...(e.sent ? [el("span", { className: "done", textContent: `${e.sent}에 보냄` })] : [])));
+    const row = el("section", { className: "send" }, el("div", {}, el("h2", { textContent: g.name }), note), body,
+      el("div", { className: "acts" }, el("button", { className: e.sent ? "" : "main", textContent: e.sent ? "다시 보내기" : "보내기", onclick: () => sendGroup(g) }), el("button", { textContent: "고치기", onclick: () => { S.cur = g.id; save(); render(); scrollTo(0, 0); } }), ...(e.sent ? [el("span", { className: "done", textContent: `${e.sent}에 보냄` })] : [])));
     row.dataset.g = g.id; return { g, row, body, note };
   });
   const hist = S.history.slice(-60).reverse().map(h => {
     const what = h.text ? h.text.split("\n").find(x => x.startsWith("“")) || h.text.split("\n")[0] : summary(h.list);
-    return el("details", { className: "past" }, el("summary", {}, el("b", { textContent: h.name }), el("span", { textContent: `${+h.d.slice(5, 7)}월 ${+h.d.slice(8)}일 ${h.at}` }), el("small", { textContent: what }), ...(h.rooms && h.rooms.length ? [el("small", { textContent: "방: " + h.rooms.join(", ") })] : [])),
+    return el("details", { className: "past" }, el("summary", {}, el("b", { textContent: h.name }), el("span", { textContent: `${+h.d.slice(5, 7)}월 ${+h.d.slice(8)}일 ${h.at}` }), el("small", { textContent: what })),
       el("p", { className: "peek all", textContent: h.text || h.cards.filter((x, i) => h.list.includes(i)).map(x => x.q + (x.a ? `\n- ${x.a}` : "")).concat(h.list.filter(i => i > 2).map(i => "날씨 카드: " + cardName(i))).join("\n\n") }),
       el("div", { className: "acts" }, el("button", { textContent: "가져와서 고치기", onclick: () => reuse(h) }), el("button", { className: "text danger", textContent: "이력에서 빼기", onclick: () => { S.history = S.history.filter(x => x !== h); save(); render(); } })));
   });
@@ -353,31 +366,6 @@ function renderHome() {
     }
   })().catch(e => { log("미리 준비", e); toast("카드를 준비하지 못했습니다. 상태 점검을 확인해 주세요."); });
 }
-/* 보낼 방 명단: 카톡에서 체크할 방을 잊지 않게 적어 둔다 */
-let roomG = null, roomH = null; // roomH: 방금 보낸 이력
-function roomBox(g) {
-  const r = roomsOf(g);
-  return el("section", { className: "roomBox" }, el("div", { className: "head" }, el("h2", { textContent: "보내는 단톡방" }), el("button", { className: "roomEdit", textContent: r.length ? "방 더하기·빼기" : "방 적어 두기", onclick: () => openRooms(g) })),
-    r.length ? el("ul", {}, ...r.map(n => el("li", { textContent: n }))) : el("p", { textContent: "아직 적어 둔 방이 없습니다. 카톡이 보낸 방을 알려 주지 않아 한 번만 적어 두면 됩니다." }));
-}
-function setRooms(list) { roomG.rooms = [...new Set(list.map(x => x.trim().slice(0, 30)).filter(Boolean))]; save(); drawRooms(); }
-function drawRooms() {
-  const r = roomsOf(roomG);
-  $("#rTitle").textContent = roomH ? "방금 보낸 방을 눌러 주세요" : "보낼 방 명단";
-  $("#rHint").textContent = roomH ? "카톡은 어느 방에 보냈는지 앱에 알려 주지 않습니다. 처음 한 번만 눌러 두면 다음 날부터 이 그룹에 계속 보입니다." : `'${roomG.name}'을 보낼 때 카톡에서 체크할 방입니다. 다음 날에도 그대로 남습니다.`;
-  $("#rList").replaceChildren(...(r.length ? r.map(n => { const b = el("button", { type: "button", textContent: "빼기", onclick: () => setRooms(r.filter(x => x !== n)) }); b.setAttribute("aria-label", n + " 빼기"); return el("div", {}, el("b", { textContent: n }), b); }) : [el("p", { textContent: "아직 없습니다." })]));
-  // 다른 그룹에 적은 방 이름도 눌러서 더할 수 있다
-  const names = [...new Set([...S.groups.flatMap(roomsOf), ...NAMES])].filter(n => !r.includes(n)).slice(0, 16);
-  $("#rChips").replaceChildren(...names.map(n => el("button", { type: "button", textContent: n, onclick: () => setRooms([...r, n]) })));
-}
-function openRooms(g, sent = null) { roomG = g; roomH = sent; $("#rText").value = ""; drawRooms(); if (!$("#dRooms").open) $("#dRooms").showModal(); }
-const addTyped = () => { const t = $("#rText"); if (t.value.trim()) setRooms([...roomsOf(roomG), ...t.value.split(/[,，\n]/)]); t.value = ""; };
-$("#rAdd").onclick = addTyped;
-$("#rClose").onclick = () => { addTyped(); $("#dRooms").close(); };
-$("#dRooms").addEventListener("close", () => {
-  if (roomH) { roomH.rooms = [...roomsOf(roomG)]; roomG.asked = true; roomH = null; save(); } // 비워 두고 닫으면 다시 묻지 않는다
-  render();
-});
 // 지난 글을 지금 날짜로 가져온다
 function reuse(h) {
   const g = S.groups.find(x => x.id === h.gid && x.kind === (h.text ? "music" : "card")) || S.groups.find(x => x.kind === (h.text ? "music" : "card"));
@@ -388,10 +376,10 @@ function reuse(h) {
   S.cur = g.id; save(); render(); scrollTo(0, 0); toast("가져왔습니다. 날짜는 바꿨으니 나머지 글을 확인해 주세요.");
 }
 
-function bar(items, g = isHome() ? null : group()) { const line = g && roomLine(g); $("#bar").replaceChildren(...(line ? [el("p", { textContent: line })] : []), ...items.map(([t, fn, main]) => el("button", { textContent: t, className: main ? "main" : "", onclick: fn }))); }
+function bar(items) { $("#bar").replaceChildren(...items.map(([t, fn, main]) => el("button", { textContent: t, className: main ? "main" : "", onclick: fn }))); }
 // 보낸 것을 이력에 남기고, 다음 날 쓸 구성으로 기억한다
 function mark(g, list) {
-  const c = current(g), at = new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }), h = { d: ymd(D), at, gid: g.id, name: g.name, hello: hello(D), rooms: [...roomsOf(g)] };
+  const c = current(g), at = new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }), h = { d: ymd(D), at, gid: g.id, name: g.name, hello: hello(D) };
   if (g.kind === "music") { S.history.push(Object.assign(h, { text: c.full, body: c.body, song: { t: c.song.t, a: c.song.a, m: [], id: c.song.id } })); g.last = { sel: c.sel }; setE({ sent: at }, g); }
   else {
     const all = ALL.filter(i => list.includes(i) || (c.e.sentCards || []).includes(i)); // 같은 날 나눠 보낸 것은 합친다
@@ -399,7 +387,6 @@ function mark(g, list) {
     const keep = picked(g); g.last = { sel: c.sel, wsel: c.wsel, pick: all }; setE({ sent: at, sentCards: all, pick: keep }, g);
   }
   render();
-  if (!roomsOf(g).length && !g.asked) openRooms(g, h);
 }
 async function copyText(t, msg) {
   try { await navigator.clipboard.writeText(t); }
