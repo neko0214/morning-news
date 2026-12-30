@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 9;
+const VERSION = 10;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -65,10 +65,11 @@ function openers(d) {
   out.push(w[Math.floor(n / 7) % 2], m[n % 2], w[(Math.floor(n / 7) + 1) % 2]);
   return out.slice(0, 3);
 }
+const hello = d => lineOf(d) || "좋은 아침입니다 ☀️"; // 인사 자리: 날씨 문구, 없으면 원래 인사
 const quoteLine = s => `“${s.q}”${s.a ? `\n- ${s.a}` : ""}`;
 function bodyFor(d, s, i) {
   const w = WISH[s.m];
-  return `🌿 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 🌿\n좋은 아침입니다 ☀️\n\n${quoteLine(s)}\n\n${openers(d)[i]}${lineOf(d) ? "\n" + lineOf(d) : ""}\n\n${w[(dayNo(d) + i) % w.length]}`;
+  return `🌿 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 🌿\n${hello(d)}\n\n${quoteLine(s)}\n\n${openers(d)[i]}\n\n${w[(dayNo(d) + i) % w.length]}`;
 }
 function songsFor(d, mood, turn) {
   const sea = season(d), oc = occasion(d) || (d.getMonth() === 11 && d.getDate() >= 20 ? "연말" : ""), seasons = ["봄", "여름", "가을", "겨울"];
@@ -120,19 +121,19 @@ function weatherLine(w) {
   const share = f => l.filter(f).length / l.length, mid = f => l.map(f).sort((a, b) => a - b)[l.length >> 1];
   const snow = share(x => isSnow(x.amCode) || isSnow(x.pmCode)), rain = share(x => isRain(x.amCode) || isRain(x.pmCode)), wet = share(x => x.amCode >= 51 || x.pmCode >= 51);
   const min = mid(x => x.min), max = mid(x => x.max);
-  if (snow >= .5) return "눈 소식이 있습니다. 발밑 조심하세요.";
-  if (rain >= .5) return share(x => isRain(x.amCode)) >= .4 ? "비 오는 아침입니다. 우산 챙기세요." : "오후에 비 소식이 있습니다. 우산 챙기세요.";
-  if (wet >= .5) return "비나 눈이 오는 곳이 많습니다. 우산 챙기세요.";
-  if (max >= 33) return "무더운 날입니다. 물 자주 드세요.";
-  if (min <= -5) return "많이 추운 아침입니다. 장갑 챙기세요.";
-  if (snow >= .2) return "눈 오는 곳이 있습니다. 길 조심하세요.";
-  if (rain >= .2) return "비 오는 곳이 있습니다. 작은 우산 하나 챙기세요.";
-  if (share(x => x.amCode === 45 || x.amCode === 48) >= .3) return "안개 낀 곳이 많습니다. 운전 조심하세요.";
-  if (max >= 30) return "낮에 덥습니다. 물 한 잔 먼저 드세요.";
-  if (min <= 0) return "아침 기온이 영하입니다. 따뜻하게 입으세요.";
-  if (max - min >= 12) return "일교차가 큽니다. 겉옷 하나 챙기세요.";
-  if (share(x => x.amCode <= 1) >= .6) return "맑은 아침입니다. 하늘 한번 올려다보세요.";
-  if (share(x => x.amCode === 3) >= .6) return "하늘이 흐립니다. 마음은 가볍게 시작하세요.";
+  if (snow >= .5) return "눈 소식이 있습니다. 발밑 조심하세요. ❄️";
+  if (rain >= .5) return share(x => isRain(x.amCode)) >= .4 ? "비 오는 아침입니다. 우산 챙기세요. ☔" : "오후에 비 소식이 있습니다. 우산 챙기세요. ☔";
+  if (wet >= .5) return "비나 눈이 오는 곳이 많습니다. 우산 챙기세요. ☔";
+  if (max >= 33) return "무더운 날입니다. 물 자주 드세요. 💧";
+  if (min <= -5) return "많이 추운 아침입니다. 장갑 챙기세요. 🧤";
+  if (snow >= .2) return "눈 오는 곳이 있습니다. 길 조심하세요. ❄️";
+  if (rain >= .2) return "비 오는 곳이 있습니다. 작은 우산 하나 챙기세요. ☔";
+  if (share(x => x.amCode === 45 || x.amCode === 48) >= .3) return "안개 낀 곳이 많습니다. 운전 조심하세요. 🌫️";
+  if (max >= 30) return "낮에 덥습니다. 물 한 잔 먼저 드세요. 💧";
+  if (min <= 0) return "아침 기온이 영하입니다. 따뜻하게 입으세요. 🧣";
+  if (max - min >= 12) return "일교차가 큽니다. 겉옷 하나 챙기세요. 🧥";
+  if (share(x => x.amCode <= 1) >= .6) return "맑은 아침입니다. 하늘 한번 올려다보세요. ☀️";
+  if (share(x => x.amCode === 3) >= .6) return "하늘이 흐립니다. 마음은 가볍게 시작하세요. ☁️";
   return "";
 }
 // 화면에 보인 글과 보내는 글이 늘 같도록, 한마디는 화면을 다시 그릴 때만 바꾼다
@@ -382,7 +383,7 @@ function reuse(h) {
   const g = S.groups.find(x => x.id === h.gid && x.kind === (h.text ? "music" : "card")) || S.groups.find(x => x.kind === (h.text ? "music" : "card"));
   if (!g) return toast("이 내용을 넣을 그룹이 없습니다. 그룹을 먼저 만들어 주세요.");
   const c = current(g);
-  if (h.text) setE({ text: Object.assign({}, E(g).text, { [`${c.turn}.${c.sel}`]: h.body.replace(/\d+월 \d+일 [일월화수목금토]요일/, `${D.getMonth() + 1}월 ${D.getDate()}일 ${DAYS[D.getDay()]}요일`) }), own: h.song, song: "own" }, g);
+  if (h.text) setE({ text: Object.assign({}, E(g).text, { [`${c.turn}.${c.sel}`]: h.body.replace(/\d+월 \d+일 [일월화수목금토]요일/, `${D.getMonth() + 1}월 ${D.getDate()}일 ${DAYS[D.getDay()]}요일`).replace(h.hello || "\0", () => hello(D)) }), own: h.song, song: "own" }, g);
   else setE({ card: Object.assign({}, E(g).card, ...h.cards.map((x, i) => ({ [`${c.turn}.${i}`]: { q: x.q, a: x.a } }))), pick: h.list }, g);
   S.cur = g.id; save(); render(); scrollTo(0, 0); toast("가져왔습니다. 날짜는 바꿨으니 나머지 글을 확인해 주세요.");
 }
@@ -390,7 +391,7 @@ function reuse(h) {
 function bar(items, g = isHome() ? null : group()) { const line = g && roomLine(g); $("#bar").replaceChildren(...(line ? [el("p", { textContent: line })] : []), ...items.map(([t, fn, main]) => el("button", { textContent: t, className: main ? "main" : "", onclick: fn }))); }
 // 보낸 것을 이력에 남기고, 다음 날 쓸 구성으로 기억한다
 function mark(g, list) {
-  const c = current(g), at = new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }), h = { d: ymd(D), at, gid: g.id, name: g.name, rooms: [...roomsOf(g)] };
+  const c = current(g), at = new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }), h = { d: ymd(D), at, gid: g.id, name: g.name, hello: hello(D), rooms: [...roomsOf(g)] };
   if (g.kind === "music") { S.history.push(Object.assign(h, { text: c.full, body: c.body, song: { t: c.song.t, a: c.song.a, m: [], id: c.song.id } })); g.last = { sel: c.sel }; setE({ sent: at }, g); }
   else {
     const all = ALL.filter(i => list.includes(i) || (c.e.sentCards || []).includes(i)); // 같은 날 나눠 보낸 것은 합친다
