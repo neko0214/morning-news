@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 13;
+const VERSION = 14;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -40,7 +40,8 @@ function onlyTwo(s) {
   return s;
 }
 onlyTwo(S);
-S.cur = "home";
+const START = () => S.groups[0].id; // 앱을 열면 늘 '글귀와 노래'부터
+S.cur = START();
 function save() {
   const keep = Object.keys(S.edits).sort().slice(-200); // 지난 수정은 200개까지만
   S.history = S.history.slice(-150);
@@ -517,7 +518,7 @@ $("#iOut").onclick = () => $("#cOut").onclick();
 showInst();
 
 /* 켜 둔 채 날이 바뀌면 새 날짜로 넘긴다 */
-function rollover() { const t = ymd(today()); if (t !== openedOn) { if (ymd(D) === openedOn) D = today(); openedOn = t; render(); } }
+function rollover() { const t = ymd(today()); if (t !== openedOn) { if (ymd(D) === openedOn) D = today(); openedOn = t; S.cur = START(); render(); } }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) rollover(); }); setInterval(rollover, 60000);
 
 if (location.protocol.startsWith("http")) {
