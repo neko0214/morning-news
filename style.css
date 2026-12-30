@@ -75,6 +75,7 @@ dialog::backdrop{background:#0007}
 .opt.all{font-weight:600;min-height:52px;margin-top:8px}
 dialog button:disabled{opacity:.45;cursor:default}
 input[type=radio]{accent-color:var(--ink);width:20px;height:20px}
+.roomBox{margin-bottom:28px}.roomBox ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;font-weight:600;font-size:18px}.roomBox li+li::before{content:"·";margin-right:18px;color:var(--sub)}
 .rooms{font-weight:600;margin-bottom:10px}
 #rList{margin-top:12px}#rList div{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:6px 0}
 #rChips{display:flex;flex-wrap:wrap;gap:8px}
@@ -100,7 +101,7 @@ fieldset{border:0;padding:0;margin-top:16px}legend{font-weight:600}
  #bar{left:320px;padding:14px 48px}#bar button{flex:0 1 200px}#bar .main{flex:0 1 280px}
  .two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:48px}
  .sticky{position:sticky;top:32px;align-self:start}
- .send{display:grid;grid-template-columns:200px minmax(0,1fr) 270px;gap:28px;align-items:start}.send .acts{margin:0}
+ .send{display:grid;grid-template-columns:200px minmax(0,1fr) 290px;gap:28px;align-items:start}.send .acts{margin:0}
  .past{max-width:820px}
  .strip{overflow:visible}.strip .card{flex:1 1 0;max-width:290px}
 }

@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 7;
+const VERSION = 8;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -154,11 +154,12 @@ function render() {
   first.setAttribute("aria-current", isHome()); $("#editGroup").hidden = isHome();
   $("#groups").replaceChildren(first, ...S.groups.map(g => {
     const sent = E(g).sent;
-    const b = el("button", { onclick: () => { S.cur = g.id; save(); render(); } }, g.name, el("small", { textContent: sent ? `${sent}에 보냄` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드" }));
+    const b = el("button", { onclick: () => { S.cur = g.id; save(); render(); } }, g.name, el("small", { textContent: (sent ? `${sent}에 보냄` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드") + (roomsOf(g).length ? ` · 방 ${roomsOf(g).length}곳` : "") }));
     b.setAttribute("aria-current", g.id === S.cur); return b;
   }));
   if (isHome()) return renderHome();
   group().kind === "music" ? renderMusic() : renderCards();
+  $("#main").prepend(roomBox(group()));
 }
 const pick = (on, fn, ...kids) => { const b = el("button", { className: "pick", onclick: fn }, ...kids); b.setAttribute("aria-pressed", on); return b; };
 
@@ -290,8 +291,8 @@ function renderHome() {
   const rows = S.groups.map(g => {
     const e = E(g), c = current(g), body = g.kind === "music" ? el("p", { className: "peek", textContent: c.full }) : el("div", { className: "thumbs" });
     const note = el("p", { className: "note", textContent: g.kind === "music" ? "글과 노래" : "카드를 그리고 있습니다." });
-    const row = el("section", { className: "send" }, el("div", {}, el("h2", { textContent: g.name }), note, el("p", { className: "rooms", textContent: roomLine(g) || "보낼 방 명단이 비어 있습니다." })), body,
-      el("div", { className: "acts" }, el("button", { className: e.sent ? "" : "main", textContent: e.sent ? "다시 보내기" : "보내기", onclick: () => sendGroup(g) }), el("button", { textContent: "고치기", onclick: () => { S.cur = g.id; save(); render(); scrollTo(0, 0); } }), el("button", { className: "roomBtn", textContent: "방 명단", onclick: () => openRooms(g) }), ...(e.sent ? [el("span", { className: "done", textContent: `${e.sent}에 보냄` })] : [])));
+    const row = el("section", { className: "send" }, el("div", {}, el("h2", { textContent: g.name }), note, el("p", { className: "rooms", textContent: roomLine(g) || "보내는 방: 아직 안 적음" })), body,
+      el("div", { className: "acts" }, el("button", { className: e.sent ? "" : "main", textContent: e.sent ? "다시 보내기" : "보내기", onclick: () => sendGroup(g) }), el("button", { textContent: "고치기", onclick: () => { S.cur = g.id; save(); render(); scrollTo(0, 0); } }), el("button", { className: "roomBtn", textContent: roomsOf(g).length ? "방 고치기" : "방 적어 두기", onclick: () => openRooms(g) }), ...(e.sent ? [el("span", { className: "done", textContent: `${e.sent}에 보냄` })] : [])));
     row.dataset.g = g.id; return { g, row, body, note };
   });
   const hist = S.history.slice(-60).reverse().map(h => {
@@ -313,21 +314,30 @@ function renderHome() {
   })().catch(e => { log("미리 준비", e); toast("카드를 준비하지 못했습니다. 상태 점검을 확인해 주세요."); });
 }
 /* 보낼 방 명단: 카톡에서 체크할 방을 잊지 않게 적어 둔다 */
-let roomG = null;
+let roomG = null, roomH = null; // roomH: 방금 보낸 이력
+function roomBox(g) {
+  const r = roomsOf(g);
+  return el("section", { className: "roomBox" }, el("div", { className: "head" }, el("h2", { textContent: "보내는 단톡방" }), el("button", { className: "roomEdit", textContent: r.length ? "방 더하기·빼기" : "방 적어 두기", onclick: () => openRooms(g) })),
+    r.length ? el("ul", {}, ...r.map(n => el("li", { textContent: n }))) : el("p", { textContent: "아직 적어 둔 방이 없습니다. 카톡이 보낸 방을 알려 주지 않아 한 번만 적어 두면 됩니다." }));
+}
 function setRooms(list) { roomG.rooms = [...new Set(list.map(x => x.trim().slice(0, 30)).filter(Boolean))]; save(); drawRooms(); }
 function drawRooms() {
   const r = roomsOf(roomG);
-  $("#rHint").textContent = `'${roomG.name}'을 보낼 때 카톡에서 체크할 방입니다. 다음 날에도 그대로 남습니다.`;
+  $("#rTitle").textContent = roomH ? "방금 보낸 방을 눌러 주세요" : "보낼 방 명단";
+  $("#rHint").textContent = roomH ? "카톡은 어느 방에 보냈는지 앱에 알려 주지 않습니다. 처음 한 번만 눌러 두면 다음 날부터 이 그룹에 계속 보입니다." : `'${roomG.name}'을 보낼 때 카톡에서 체크할 방입니다. 다음 날에도 그대로 남습니다.`;
   $("#rList").replaceChildren(...(r.length ? r.map(n => { const b = el("button", { type: "button", textContent: "빼기", onclick: () => setRooms(r.filter(x => x !== n)) }); b.setAttribute("aria-label", n + " 빼기"); return el("div", {}, el("b", { textContent: n }), b); }) : [el("p", { textContent: "아직 없습니다." })]));
   // 다른 그룹에 적은 방 이름도 눌러서 더할 수 있다
   const names = [...new Set([...S.groups.flatMap(roomsOf), ...NAMES])].filter(n => !r.includes(n)).slice(0, 16);
   $("#rChips").replaceChildren(...names.map(n => el("button", { type: "button", textContent: n, onclick: () => setRooms([...r, n]) })));
 }
-function openRooms(g) { roomG = g; $("#rText").value = ""; drawRooms(); $("#dRooms").showModal(); }
+function openRooms(g, sent = null) { roomG = g; roomH = sent; $("#rText").value = ""; drawRooms(); if (!$("#dRooms").open) $("#dRooms").showModal(); }
 const addTyped = () => { const t = $("#rText"); if (t.value.trim()) setRooms([...roomsOf(roomG), ...t.value.split(/[,，\n]/)]); t.value = ""; };
 $("#rAdd").onclick = addTyped;
 $("#rClose").onclick = () => { addTyped(); $("#dRooms").close(); };
-$("#dRooms").addEventListener("close", () => render());
+$("#dRooms").addEventListener("close", () => {
+  if (roomH) { roomH.rooms = [...roomsOf(roomG)]; roomG.asked = true; roomH = null; save(); } // 비워 두고 닫으면 다시 묻지 않는다
+  render();
+});
 // 지난 글을 지금 날짜로 가져온다
 function reuse(h) {
   const g = S.groups.find(x => x.id === h.gid && x.kind === (h.text ? "music" : "card")) || S.groups.find(x => x.kind === (h.text ? "music" : "card"));
@@ -349,6 +359,7 @@ function mark(g, list) {
     const keep = picked(g); g.last = { sel: c.sel, wsel: c.wsel, pick: all }; setE({ sent: at, sentCards: all, pick: keep }, g);
   }
   render();
+  if (!roomsOf(g).length && !g.asked) openRooms(g, h);
 }
 async function copyText(t, msg) {
   try { await navigator.clipboard.writeText(t); }
