@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
+const VERSION = 2;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -196,11 +197,11 @@ function renderCards() {
       el("div", { className: "two" }, el("div", {}, el("label", {}, "카드 글귀", q), el("label", {}, "말한 사람", a)),
         el("div", { className: "acts", style: "align-content:end" },
           ...(canPhoto ? [el("button", { id: "pickPhoto", textContent: photo ? "사진 바꾸기" : "내 사진을 배경으로", onclick: () => $("#photo").click() })] : []), ...(canPhoto && photo ? [el("button", { textContent: "사진 빼기", onclick: () => { photo = null; render(); } })] : []),
-          el("button", { id: "saveQ", textContent: "카드 저장", onclick: () => download(0) }), el("button", { id: "copyQ", textContent: "카드 복사", onclick: () => copyImage(0) })))),
+          el("button", { id: "sendQ", textContent: "이 카드만 보내기", onclick: () => sendCards([0]) }), el("button", { id: "saveQ", textContent: "카드 저장", onclick: () => download(0) }), el("button", { id: "copyQ", textContent: "카드 복사", onclick: () => copyImage(0) })))),
     el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "날씨 카드 고르기" }), el("button", { className: "text", id: "reW", textContent: "날씨 새로 받기", onclick: async () => { toast("날씨를 받고 있습니다."); await loadWeather(true); await paint(); toast(wErr ? "날씨를 받지 못했습니다: " + wErr : "새 날씨로 바꿨습니다."); } })), el("p", { id: "wNote", style: "margin-bottom:8px" }), ws,
-      el("div", { className: "acts" }, el("button", { id: "saveW", textContent: "날씨 저장", onclick: () => download(1) }), el("button", { id: "copyW", textContent: "날씨 복사", onclick: () => copyImage(1) }))));
+      el("div", { className: "acts" }, el("button", { id: "sendW", textContent: "날씨만 보내기", onclick: () => sendCards([1]) }), el("button", { id: "saveW", textContent: "날씨 저장", onclick: () => download(1) }), el("button", { id: "copyW", textContent: "날씨 복사", onclick: () => copyImage(1) }))));
   cs.scrollLeft = sx; ws.scrollLeft = wx;
-  bar([["두 장 보내기", sendCards, 1], ["두 장 저장", async () => { await download(0); await download(1); }]]);
+  bar([["두 장 보내기", () => sendCards(), 1], ["두 장 저장", async () => { await download(0); await download(1); }]]);
   shots = {}; paint();
 }
 async function paint() {
@@ -239,16 +240,29 @@ async function sendText() {
   }
   if (await copyText(text, "이 기기는 바로 공유가 안 됩니다. 글을 복사했으니 단톡방에 붙여 넣으세요.")) mark();
 }
-async function sendCards() {
+const inKakao = /KAKAOTALK/i.test(navigator.userAgent);
+const canFiles = files => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files })); } catch (e) { log("카드 공유 확인", e); return false; } };
+// 기기 형편을 기록에 같이 남겨 원인을 바로 알 수 있게 한다
+const deviceNote = files => `판 ${VERSION}, 파일 ${files.map(f => Math.round(f.size / 1024) + "KB").join("+")}, 공유 ${!!navigator.share}, 파일공유 ${canFiles(files)}, 카톡 안 ${inKakao}, ${navigator.userAgent}`;
+async function sendCards(which = [0, 1]) {
   if (!shots.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
-  const files = [shots[0], shots[1]].filter(Boolean);
-  if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files }); mark(); return; }
-    catch (e) { if (e.name === "AbortError") return; log("카드 공유", e); }
+  const files = which.map(i => shots[i]).filter(Boolean);
+  if (!files.length) return toast("이 날짜의 날씨 예보가 없습니다.");
+  if (!canFiles(files)) { log("카드 공유", "이 브라우저는 그림 공유를 지원하지 않음. " + deviceNote(files)); return showCards(which, "이 화면에서는 그림을 바로 보낼 수 없습니다."); }
+  try { await navigator.share({ files }); log("카드 공유", "공유 창에 넘김. " + deviceNote(files)); mark(); }
+  catch (e) {
+    log("카드 공유", new Error(`${e.name}: ${e.message}. ${deviceNote(files)}`));
+    if (e.name !== "AbortError") showCards(which, "공유 창이 열리지 않았습니다.");
   }
-  await download(0); if (shots[1]) await download(1);
-  mark(); toast("이 기기는 바로 공유가 안 됩니다. 저장한 카드를 단톡방에 끌어다 놓으세요.");
 }
+function showCards(which, why) {
+  const c = current(), pics = { 0: document.querySelectorAll("#cards canvas")[c.sel], 1: document.querySelectorAll("#weathers canvas")[c.wsel] };
+  $("#cWhy").textContent = why + (inKakao ? " 카톡 안에서 열린 화면이라 그렇습니다. 아래 단추로 인터넷 앱에서 열어 주세요." : " 그림을 길게 눌러 저장하거나 공유하세요.");
+  $("#cOut").hidden = !inKakao;
+  $("#cPics").replaceChildren(...which.filter(i => shots[i]).map(i => el("figure", {}, el("img", { src: pics[i].toDataURL("image/png"), alt: i ? "날씨 카드" : "명언 카드" }), el("button", { type: "button", textContent: i ? "날씨 저장" : "명언 저장", onclick: () => download(i) }))));
+  $("#dCards").showModal();
+}
+$("#cOut").onclick = () => { location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href); };
 async function download(i) {
   if (!shots.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
   if (!shots[i]) return toast("이 날짜의 날씨 예보가 없습니다.");
@@ -295,7 +309,9 @@ async function healthCheck() {
   await loadFonts("가나다");
   const miss = [["Pretendard Variable", "본문"], ["Gowun Batang", "바탕"], ["Nanum Pen Script", "손글씨"], ["Black Han Sans", "숫자"]].filter(([f]) => ![...document.fonts].some(x => x.family.replace(/["']/g, "") === f && x.status === "loaded"));
   add("글꼴", !miss.length, miss.length ? `받지 못한 글꼴: ${miss.map(x => x[1]).join(", ")}. 기본 글꼴로 대신 그립니다.` : "네 가지 모두 준비됐습니다.");
-  add("바로 보내기", true, navigator.share ? "공유 창으로 카톡에 보낼 수 있습니다." : "이 기기는 공유 창이 없어 복사와 저장으로 대신합니다.");
+  const pic = canFiles([new File([new Uint8Array(8)], "a.png", { type: "image/png" })]);
+  add("글 보내기", true, navigator.share ? "공유 창으로 보낼 수 있습니다." : "공유 창이 없어 복사로 대신합니다.");
+  add("카드 보내기", true, pic ? "그림도 공유 창으로 보낼 수 있습니다." : inKakao ? "카톡 안에서 열린 화면이라 그림을 못 보냅니다. 인터넷 앱에서 열어 주세요." : "그림 공유가 안 되는 화면이라 저장해서 보내야 합니다.");
   return out;
 }
 async function showLog() {
@@ -303,10 +319,10 @@ async function showLog() {
   $("#checks").replaceChildren(el("li", {}, el("b", { textContent: "점검 중" }), "잠시만 기다려 주세요."));
   const r = await healthCheck();
   $("#checks").replaceChildren(...r.map(x => el("li", {}, el("b", { className: x.ok ? "ok" : "bad", textContent: x.ok ? "정상" : "문제" }), `${x.name}: ${x.why}`)));
-  $("#log").textContent = readLog().slice().reverse().join("\n") || "기록된 오류가 없습니다.";
+  $("#log").textContent = `판 ${VERSION} · ${navigator.userAgent}\n` + (readLog().slice().reverse().join("\n") || "기록된 오류가 없습니다.");
 }
 $("#openLog").onclick = showLog; $("#recheck").onclick = showLog;
-$("#logCopy").onclick = () => copyText(readLog().join("\n") || "기록된 오류가 없습니다.", "기록을 복사했습니다.");
+$("#logCopy").onclick = () => copyText($("#log").textContent, "기록을 복사했습니다.");
 $("#logClear").onclick = () => { localStorage.removeItem(LOGKEY); $("#log").textContent = "기록된 오류가 없습니다."; };
 
 /* 켜 둔 채 날이 바뀌면 새 날짜로 넘긴다 */
