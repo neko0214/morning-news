@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 8;
+const VERSION = 9;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -47,10 +47,12 @@ const mod = (a, n) => ((a % n) + n) % n;
 function shuffled(arr, seed) { const a = [...arr], r = rng(seed); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const season = d => ["겨울", "겨울", "봄", "봄", "봄", "여름", "여름", "여름", "가을", "가을", "가을", "겨울"][d.getMonth()];
 const occasion = d => d.getMonth() === 11 && d.getDate() >= 26 ? "연말" : d.getMonth() === 0 && d.getDate() <= 7 ? "새해" : "";
-function quotesFor(d, turn, shift = 0) {
-  const oc = occasion(d), pool = oc === "연말" ? QUOTES_YEAREND : oc === "새해" ? QUOTES_NEWYEAR : QUOTES;
-  const list = shuffled(pool, 7 + (oc ? 0 : 1)), base = (dayNo(d) + turn) * 3 + shift;
-  return [0, 1, 2].map(i => { const [q, a, m] = list[mod(base + i, list.length)]; return { q, a, m }; });
+// gi: 몇 번째 그룹인지. 평소에는 계절 글귀 하나와 늘 쓰는 글귀 둘, 32일에 한 바퀴 돈다
+function quotesFor(d, turn, gi = 0) {
+  const oc = occasion(d), take = (pool, seed, at) => { const [q, a, m] = shuffled(pool, seed)[mod(at, pool.length)]; return { q, a, m }; };
+  if (oc) { const at = (dayNo(d) + turn + gi) * 3; return [0, 1, 2].map(i => take(oc === "연말" ? QUOTES_YEAREND : QUOTES_NEWYEAR, 7, at + i)); }
+  const n = dayNo(d) + turn * 13 + gi * 5; // '다른 글귀 셋'은 내일 나올 글이 아니라 13일 뒤 글을 보여 준다
+  return [take(QUOTES_SEASON[season(d)], 5, n), take(QUOTES, 8, n * 2), take(QUOTES, 8, n * 2 + 1)];
 }
 const COUNT = ["", "하루", "이틀", "사흘", "나흘", "닷새", "엿새"];
 function openers(d) {
@@ -66,7 +68,7 @@ function openers(d) {
 const quoteLine = s => `“${s.q}”${s.a ? `\n- ${s.a}` : ""}`;
 function bodyFor(d, s, i) {
   const w = WISH[s.m];
-  return `🌿 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 🌿\n좋은 아침입니다 ☀️\n\n${quoteLine(s)}\n\n${openers(d)[i]}\n\n${w[(dayNo(d) + i) % w.length]}`;
+  return `🌿 ${d.getMonth() + 1}월 ${d.getDate()}일 ${DAYS[d.getDay()]}요일 🌿\n좋은 아침입니다 ☀️\n\n${quoteLine(s)}\n\n${openers(d)[i]}${lineOf(d) ? "\n" + lineOf(d) : ""}\n\n${w[(dayNo(d) + i) % w.length]}`;
 }
 function songsFor(d, mood, turn) {
   const sea = season(d), oc = occasion(d) || (d.getMonth() === 11 && d.getDate() >= 20 ? "연말" : ""), seasons = ["봄", "여름", "가을", "겨울"];
@@ -111,6 +113,42 @@ async function loadWeather(force) {
   })().finally(() => { wWait = null; });
 }
 const weatherOf = d => W && W.days && W.days[ymd(d)] || null;
+// 날씨 한마디: 전국 예보에서 가장 두드러진 것 하나만, 지역 이름 없이
+const isSnow = c => (c >= 71 && c <= 77) || c === 85 || c === 86, isRain = c => c >= 51 && !isSnow(c);
+function weatherLine(w) {
+  const l = (w || []).filter(Boolean); if (!l.length) return "";
+  const share = f => l.filter(f).length / l.length, mid = f => l.map(f).sort((a, b) => a - b)[l.length >> 1];
+  const snow = share(x => isSnow(x.amCode) || isSnow(x.pmCode)), rain = share(x => isRain(x.amCode) || isRain(x.pmCode)), wet = share(x => x.amCode >= 51 || x.pmCode >= 51);
+  const min = mid(x => x.min), max = mid(x => x.max);
+  if (snow >= .5) return "눈 소식이 있습니다. 발밑 조심하세요.";
+  if (rain >= .5) return share(x => isRain(x.amCode)) >= .4 ? "비 오는 아침입니다. 우산 챙기세요." : "오후에 비 소식이 있습니다. 우산 챙기세요.";
+  if (wet >= .5) return "비나 눈이 오는 곳이 많습니다. 우산 챙기세요.";
+  if (max >= 33) return "무더운 날입니다. 물 자주 드세요.";
+  if (min <= -5) return "많이 추운 아침입니다. 장갑 챙기세요.";
+  if (snow >= .2) return "눈 오는 곳이 있습니다. 길 조심하세요.";
+  if (rain >= .2) return "비 오는 곳이 있습니다. 작은 우산 하나 챙기세요.";
+  if (share(x => x.amCode === 45 || x.amCode === 48) >= .3) return "안개 낀 곳이 많습니다. 운전 조심하세요.";
+  if (max >= 30) return "낮에 덥습니다. 물 한 잔 먼저 드세요.";
+  if (min <= 0) return "아침 기온이 영하입니다. 따뜻하게 입으세요.";
+  if (max - min >= 12) return "일교차가 큽니다. 겉옷 하나 챙기세요.";
+  if (share(x => x.amCode <= 1) >= .6) return "맑은 아침입니다. 하늘 한번 올려다보세요.";
+  if (share(x => x.amCode === 3) >= .6) return "하늘이 흐립니다. 마음은 가볍게 시작하세요.";
+  return "";
+}
+// 화면에 보인 글과 보내는 글이 늘 같도록, 한마디는 화면을 다시 그릴 때만 바꾼다
+const LINES = {}, lineTried = {};
+const lineOf = d => LINES[ymd(d)] || "";
+async function wantLine() {
+  const k = ymd(D), d = D;
+  if (LINES[k] !== undefined || Date.now() - (lineTried[k] || 0) < 6e4) return;
+  lineTried[k] = Date.now(); await loadWeather();
+  if (!weatherOf(d)) return;
+  const put = () => {
+    if (document.activeElement && document.activeElement.tagName === "TEXTAREA") return setTimeout(put, 1500); // 글을 고치는 중에는 기다린다
+    LINES[k] = weatherLine(weatherOf(d)); if (LINES[k] && ymd(D) === k) render();
+  };
+  put();
+}
 
 /* 글꼴: 그림에 쓸 글자를 먼저 받는다 */
 async function loadFonts(text) {
@@ -130,8 +168,8 @@ let toastT;
 function toast(t) { const n = $("#toast"); n.textContent = t; n.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => n.classList.remove("on"), 3200); }
 
 function current(g = group()) {
-  const e = E(g), last = g.last || {}, turn = e.turn || 0, sel = e.sel ?? last.sel ?? 0, shift = S.groups.indexOf(g) * 9;
-  const samples = quotesFor(D, turn, occasion(D) ? S.groups.indexOf(g) * 3 : shift);
+  const e = E(g), last = g.last || {}, turn = e.turn || 0, sel = e.sel ?? last.sel ?? 0;
+  const samples = quotesFor(D, turn, S.groups.indexOf(g));
   if (g.kind === "music") {
     const body = (e.text || {})[`${turn}.${sel}`] ?? bodyFor(D, samples[sel], sel);
     const songs = songsFor(D, samples[sel].m, e.sTurn || 0);
@@ -157,6 +195,7 @@ function render() {
     const b = el("button", { onclick: () => { S.cur = g.id; save(); render(); } }, g.name, el("small", { textContent: (sent ? `${sent}에 보냄` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드") + (roomsOf(g).length ? ` · 방 ${roomsOf(g).length}곳` : "") }));
     b.setAttribute("aria-current", g.id === S.cur); return b;
   }));
+  wantLine();
   if (isHome()) return renderHome();
   group().kind === "music" ? renderMusic() : renderCards();
   $("#main").prepend(roomBox(group()));
