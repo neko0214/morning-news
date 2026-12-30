@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 3;
+const VERSION = 4;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -16,18 +16,21 @@ addEventListener("unhandledrejection", e => log("비동기", e.reason));
 
 /* 저장 */
 const KEY = "morning.v1";
-const DEFAULT = () => ({ groups: [{ id: "g1", name: "글귀와 노래", kind: "music" }, { id: "g2", name: "카드와 날씨", kind: "card" }], cur: "g1", edits: {}, songs: [] });
+const DEFAULT = () => ({ groups: [{ id: "g1", name: "글귀와 노래", kind: "music" }, { id: "g2", name: "카드와 날씨", kind: "card" }], cur: "g1", edits: {}, songs: [], history: [] });
 function parseStore(raw) {
   if (!raw) return DEFAULT();
   const s = JSON.parse(raw);
   if (!Array.isArray(s.groups) || !s.groups.length || typeof s.edits !== "object") throw new Error("저장 내용의 모양이 맞지 않음");
+  if (s.history && !Array.isArray(s.history)) s.history = [];
   return Object.assign(DEFAULT(), s);
 }
 let S;
 try { S = parseStore(localStorage.getItem(KEY)); }
 catch (e) { log("저장 읽기", e); try { localStorage.setItem(KEY + ".broken", localStorage.getItem(KEY)); } catch {} S = DEFAULT(); }
+S.cur = "home";
 function save() {
-  const keep = Object.keys(S.edits).sort().slice(-60); // 지난 수정은 60개까지만
+  const keep = Object.keys(S.edits).sort().slice(-200); // 지난 수정은 200개까지만
+  S.history = S.history.slice(-150);
   S.edits = Object.fromEntries(keep.map(k => [k, S.edits[k]]));
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { log("저장", e); toast("저장하지 못했습니다. 상태 점검을 확인해 주세요."); }
 }
@@ -118,16 +121,16 @@ async function loadFonts(text) {
 F.sans = `"Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif`;
 
 /* 화면 */
-let photo = null;
+const photos = {}; // 배경 사진은 앱을 켜 둔 동안만 기억한다
 const group = () => S.groups.find(g => g.id === S.cur) || S.groups[0];
-const ekey = () => `${ymd(D)}|${group().id}`;
-const E = () => S.edits[ekey()] || {};
-const setE = p => { S.edits[ekey()] = Object.assign({}, E(), p); save(); };
+const ekey = (g = group()) => `${ymd(D)}|${g.id}`;
+const E = (g = group()) => S.edits[ekey(g)] || {};
+const setE = (p, g = group()) => { S.edits[ekey(g)] = Object.assign({}, E(g), p); save(); };
 let toastT;
 function toast(t) { const n = $("#toast"); n.textContent = t; n.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => n.classList.remove("on"), 3200); }
 
-function current() {
-  const g = group(), e = E(), turn = e.turn || 0, sel = e.sel || 0, shift = S.groups.indexOf(g) * 9;
+function current(g = group()) {
+  const e = E(g), last = g.last || {}, turn = e.turn || 0, sel = e.sel ?? last.sel ?? 0, shift = S.groups.indexOf(g) * 9;
   const samples = quotesFor(D, turn, occasion(D) ? S.groups.indexOf(g) * 3 : shift);
   if (g.kind === "music") {
     const body = (e.text || {})[`${turn}.${sel}`] ?? bodyFor(D, samples[sel], sel);
@@ -136,7 +139,7 @@ function current() {
     return { g, e, turn, sel, samples, body, songs, song, full: body + songText(song) };
   }
   const cards = samples.map((s, i) => Object.assign({}, s, (e.card || {})[`${turn}.${i}`]));
-  return { g, e, turn, sel, samples, cards, wsel: e.wsel || 0 };
+  return { g, e, turn, sel, samples, cards, wsel: e.wsel ?? last.wsel ?? 0 };
 }
 
 function render() {
@@ -147,11 +150,14 @@ function render() {
   $("#day").textContent = D.getDate();
   $("#wd").textContent = `${DAYS[D.getDay()]}요일 · 음력 ${l.leap ? "윤" : ""}${l.m}월 ${l.d}일` + (diff === 0 ? " · 오늘" : diff === 1 ? " · 내일" : "");
   $("#today").hidden = diff === 0;
-  $("#groups").replaceChildren(...S.groups.map(g => {
-    const sent = (S.edits[`${ymd(D)}|${g.id}`] || {}).sent;
-    const b = el("button", { onclick: () => { S.cur = g.id; photo = null; save(); render(); } }, g.name, el("small", { textContent: sent ? `${sent}에 보내기 누름` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드" }));
-    b.setAttribute("aria-current", g.id === group().id); return b;
+  const done = S.groups.filter(g => E(g).sent).length, first = el("button", { id: "goHome", onclick: () => { S.cur = "home"; save(); render(); } }, "오늘 보내기", el("small", { textContent: `${S.groups.length}곳 중 ${done}곳 보냄` }));
+  first.setAttribute("aria-current", isHome()); $("#editGroup").hidden = isHome();
+  $("#groups").replaceChildren(first, ...S.groups.map(g => {
+    const sent = E(g).sent;
+    const b = el("button", { onclick: () => { S.cur = g.id; save(); render(); } }, g.name, el("small", { textContent: sent ? `${sent}에 보냄` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드" }));
+    b.setAttribute("aria-current", g.id === S.cur); return b;
   }));
+  if (isHome()) return renderHome();
   group().kind === "music" ? renderMusic() : renderCards();
 }
 const pick = (on, fn, ...kids) => { const b = el("button", { className: "pick", onclick: fn }, ...kids); b.setAttribute("aria-pressed", on); return b; };
@@ -177,25 +183,32 @@ function renderMusic() {
         ...c.samples.map((s, i) => pick(i === c.sel, () => { setE({ sel: i, song: E().song === "own" ? "own" : 0 }); render(); }, el("b", { textContent: s.q }), el("small", { textContent: s.a || "지은이 없음" })))),
       el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "글 고치기" }), el("button", { className: "text", id: "reset", textContent: "처음 글로", onclick: () => { const t = Object.assign({}, E().text); delete t[`${c.turn}.${c.sel}`]; setE({ text: t }); render(); } })), ta), songSec),
     el("section", { className: "sticky" }, el("div", { className: "head" }, el("h2", { textContent: "이렇게 갑니다" })), el("div", { className: "chat" }, el("p", { className: "who", textContent: c.g.name }), bubble))));
-  bar([["보내기", sendText, 1], ["글 복사", () => copyText(current().full, "복사했습니다. 단톡방에 붙여 넣으세요.")]]);
+  bar([["보내기", () => sendText(), 1], ["글 복사", () => copyText(current().full, "복사했습니다. 단톡방에 붙여 넣으세요.")]]);
 }
 
 // 카드 번호: 0~2 명언, 3~5 날씨
 let shots = {}, drawNo = 0;
 const ALL = [0, 1, 2, 3, 4, 5];
 const cardName = i => i < 3 ? DESIGNS[i][1] : WEATHERS[i - 3][1];
-const picked = () => E().pick || [E().sel || 0, 3 + (E().wsel || 0)];
+const picked = (g = group()) => { const c = current(g); return c.e.pick || (g.last && g.last.pick) || [c.sel, 3 + c.wsel]; };
 const hasWeather = () => !!weatherOf(D);
 const sendable = list => list.filter(i => i < 3 || hasWeather());
+const toPng = cv => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error("그림을 파일로 만들지 못함")), "image/png"));
+const cardFile = (blob, d, i) => new File([blob], `${ymd(d)}-${i + 1}-${cardName(i).replace(/[ ·]/g, "")}.png`, { type: "image/png" });
 function cardBar() {
-  if (group().kind !== "card") return;
+  if (isHome() || group().kind !== "card") return;
   const a = sendable(ALL), p = sendable(picked());
   bar([[`모두 보내기 (${a.length}장)`, () => sendCards(ALL), 1], [`고른 ${p.length}장`, () => sendCards()]]);
 }
-function togglePick(i, on) { setE({ pick: ALL.filter(x => x === i ? on : picked().includes(x)) }); cardBar(); }
+// 체크만 해도 다음 날까지 기억한다. 모두 끈 것은 기억하지 않는다
+function togglePick(i, on) {
+  const g = group(), pick = ALL.filter(x => x === i ? on : picked().includes(x));
+  if (pick.length) g.last = Object.assign({}, g.last, { pick });
+  setE({ pick, sentCards: [] }); cardBar();
+}
 const canvas = () => el("canvas", { width: CW, height: CH });
 function renderCards() {
-  const c = current(), m = $("#main"), cur = c.cards[c.sel];
+  const c = current(), m = $("#main"), cur = c.cards[c.sel], photo = photos[ekey()];
   const strip = (id, names, sel, fn) => { const s = el("div", { className: "strip", id }, ...names.map((n, i) => { const cv = canvas(); cv.setAttribute("role", "img"); cv.setAttribute("aria-label", n + " 카드"); const b = el("button", { onclick: () => fn(i) }, cv, n); b.setAttribute("aria-pressed", i === sel);
     const no = id === "cards" ? i : i + 3, box = el("input", { type: "checkbox", checked: picked().includes(no), onchange: e => togglePick(no, e.target.checked) });
     box.setAttribute("aria-label", n + " 카드 보내기에 넣기");
@@ -211,7 +224,7 @@ function renderCards() {
     el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "명언 카드 고르기" }), el("button", { className: "text", id: "more", textContent: "다른 글귀 셋", onclick: () => { setE({ turn: c.turn + 1 }); render(); } })), cs,
       el("div", { className: "two" }, el("div", {}, el("label", {}, "카드 글귀", q), el("label", {}, "말한 사람", a)),
         el("div", { className: "acts", style: "align-content:end" },
-          ...(canPhoto ? [el("button", { id: "pickPhoto", textContent: photo ? "사진 바꾸기" : "내 사진을 배경으로", onclick: () => $("#photo").click() })] : []), ...(canPhoto && photo ? [el("button", { textContent: "사진 빼기", onclick: () => { photo = null; render(); } })] : []),
+          ...(canPhoto ? [el("button", { id: "pickPhoto", textContent: photo ? "사진 바꾸기" : "내 사진을 배경으로", onclick: () => $("#photo").click() })] : []), ...(canPhoto && photo ? [el("button", { textContent: "사진 빼기", onclick: () => { delete photos[ekey()]; render(); } })] : []),
           el("button", { id: "sendQ", textContent: "이 카드만 보내기", onclick: () => sendCards([c.sel]) }), el("button", { id: "saveQ", textContent: "카드 저장", onclick: () => download(c.sel) }), el("button", { id: "copyQ", textContent: "카드 복사", onclick: () => copyImage(c.sel) })))),
     el("section", {}, el("div", { className: "head" }, el("h2", { textContent: "날씨 카드 고르기" }), el("button", { className: "text", id: "reW", textContent: "날씨 새로 받기", onclick: async () => { toast("날씨를 받고 있습니다."); await loadWeather(true); await paint(); toast(wErr ? "날씨를 받지 못했습니다: " + wErr : "새 날씨로 바꿨습니다."); } })), el("p", { id: "wNote", style: "margin-bottom:8px" }), ws,
       el("div", { className: "acts" }, el("button", { id: "sendW", textContent: "날씨만 보내기", onclick: () => sendCards([3 + c.wsel]) }), el("button", { id: "saveW", textContent: "날씨 저장", onclick: () => download(3 + c.wsel) }), el("button", { id: "copyW", textContent: "날씨 복사", onclick: () => copyImage(3 + c.wsel) }), el("button", { id: "saveAll", textContent: "여섯 장 모두 저장", onclick: async () => { for (const i of sendable(ALL)) await download(i); } }))));
@@ -220,24 +233,105 @@ function renderCards() {
   shots = {}; paint();
 }
 async function paint() {
-  if (group().kind !== "card") return;
-  const no = ++drawNo, c = current(), d = D;
+  if (isHome() || group().kind !== "card") return;
+  const no = ++drawNo, c = current(), d = D, photo = photos[ekey()];
   await Promise.all([loadFonts(c.cards.map(x => x.q + x.a).join("")), loadWeather()]);
   if (no !== drawNo || !$("#cards")) return;
   const qs = [...document.querySelectorAll("#cards canvas")], wsx = [...document.querySelectorAll("#weathers canvas")], w = weatherOf(d);
   DESIGNS.forEach(([k], i) => CARD[k](qs[i].getContext("2d"), d, c.cards[i].q, c.cards[i].a, i ? photo : null));
   WEATHERS.forEach(([k], i) => drawWeather(wsx[i].getContext("2d"), k, d, w));
   $("#wNote").textContent = !w ? (wErr ? `날씨를 받지 못했습니다: ${wErr}` : "예보는 오늘부터 이레 동안만 나옵니다.") : `${new Date(W.at).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}에 받은 예보${wErr ? " (새로 받지 못해 지난 예보를 씁니다)" : ""}`;
-  const blob = cv => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error("그림을 파일로 만들지 못함")), "image/png"));
   // 공유 버튼을 누른 순간 바로 쓸 수 있게 미리 만들어 둔다
-  const files = await Promise.all([...qs, ...(w ? wsx : [])].map(blob));
+  const files = await Promise.all([...qs, ...(w ? wsx : [])].map(toPng));
   if (no !== drawNo) return;
-  shots = { ready: true }; files.forEach((f, i) => { shots[i] = new File([f], `${ymd(d)}-${i + 1}-${cardName(i).replace(/[ ·]/g, "")}.png`, { type: "image/png" }); });
+  shots = { ready: true }; files.forEach((f, i) => { shots[i] = cardFile(f, d, i); });
   cardBar();
 }
 
+/* 오늘 보내기: 그룹마다 지난번 구성으로 미리 준비해 둔다 */
+const isHome = () => S.cur === "home";
+const outbox = {};
+let homeNo = 0;
+const summary = list => [[list.filter(i => i < 3).length, "명언"], [list.filter(i => i > 2).length, "날씨"]].filter(x => x[0]).map(([n, t]) => `${t} ${n}장`).join(", ");
+// alive: 그사이 화면이 다시 그려졌으면 옛 작업은 결과를 남기지 않고 멈춘다
+async function prepare(g, alive) {
+  const d = D, c = current(g), photo = photos[ekey(g)] || null;
+  await Promise.all([loadFonts(c.cards.map(x => x.q + x.a).join("")), loadWeather()]);
+  if (!alive()) return null;
+  const w = weatherOf(d), list = picked(g).filter(i => i < 3 || w), key = JSON.stringify([ymd(d), list, c.cards, w && W.at, !!photo]);
+  if (outbox[g.id] && outbox[g.id].key === key) return outbox[g.id];
+  const box = { key, list, day: ymd(d), ready: true, url: {} }, png = {};
+  for (const i of list) {
+    const cv = canvas(), x = cv.getContext("2d");
+    if (i < 3) CARD[DESIGNS[i][0]](x, d, c.cards[i].q, c.cards[i].a, i ? photo : null); else drawWeather(x, WEATHERS[i - 3][0], d, w);
+    png[i] = await toPng(cv); cv.width = cv.height = 0;
+    if (!alive()) return null;
+  }
+  for (const i of list) { box[i] = cardFile(png[i], d, i); box.url[i] = URL.createObjectURL(box[i]); }
+  if (outbox[g.id]) Object.values(outbox[g.id].url).forEach(u => URL.revokeObjectURL(u));
+  return outbox[g.id] = box;
+}
+function sendGroup(g) {
+  if (g.kind === "music") return sendText(g);
+  const b = outbox[g.id];
+  if (!b || b.day !== ymd(D)) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
+  return sendCards(b.list, g, b);
+}
+function homeBar() {
+  const left = S.groups.filter(g => !E(g).sent), n = S.groups.length;
+  if (left.length) bar([[`${left[0].name} 보내기 (${n - left.length + 1}/${n})`, () => sendGroup(left[0]), 1]]);
+  else { bar([["모두 보냈습니다", () => {}, 1]]); $("#bar button").disabled = true; }
+}
+function renderHome() {
+  const no = ++homeNo, d = D, diff = dayNo(D) - dayNo(today());
+  drawNo++;
+  const rows = S.groups.map(g => {
+    const e = E(g), c = current(g), body = g.kind === "music" ? el("p", { className: "peek", textContent: c.full }) : el("div", { className: "thumbs" });
+    const note = el("p", { className: "note", textContent: g.kind === "music" ? "글과 노래" : "카드를 그리고 있습니다." });
+    const row = el("section", { className: "send" }, el("div", {}, el("h2", { textContent: g.name }), note), body,
+      el("div", { className: "acts" }, el("button", { className: e.sent ? "" : "main", textContent: e.sent ? "다시 보내기" : "보내기", onclick: () => sendGroup(g) }), el("button", { textContent: "고치기", onclick: () => { S.cur = g.id; save(); render(); scrollTo(0, 0); } }), ...(e.sent ? [el("span", { className: "done", textContent: `${e.sent}에 보냄` })] : [])));
+    row.dataset.g = g.id; return { g, row, body, note };
+  });
+  const hist = S.history.slice(-60).reverse().map(h => {
+    const what = h.text ? h.text.split("\n").find(x => x.startsWith("“")) || h.text.split("\n")[0] : summary(h.list);
+    return el("details", { className: "past" }, el("summary", {}, el("b", { textContent: h.name }), el("span", { textContent: `${+h.d.slice(5, 7)}월 ${+h.d.slice(8)}일 ${h.at}` }), el("small", { textContent: what })),
+      el("p", { className: "peek all", textContent: h.text || h.cards.filter((x, i) => h.list.includes(i)).map(x => x.q + (x.a ? `\n- ${x.a}` : "")).concat(h.list.filter(i => i > 2).map(i => "날씨 카드: " + cardName(i))).join("\n\n") }),
+      el("div", { className: "acts" }, el("button", { textContent: "가져와서 고치기", onclick: () => reuse(h) }), el("button", { className: "text danger", textContent: "이력에서 빼기", onclick: () => { S.history = S.history.filter(x => x !== h); save(); render(); } })));
+  });
+  $("#main").replaceChildren(el("p", { className: "lead", textContent: diff === 0 ? "오늘 보낼 것이 준비돼 있습니다. 아래 단추를 누르고 단톡방만 고르세요." : `${D.getMonth() + 1}월 ${D.getDate()}일에 보낼 내용입니다.` }), ...rows.map(r => r.row),
+    el("section", { id: "history" }, el("h2", { textContent: "보낸 이력" }), ...(hist.length ? hist : [el("p", { textContent: "아직 없습니다. 보내기를 누르면 그룹별로 여기에 쌓입니다." })])));
+  homeBar();
+  (async () => {
+    for (const { g, body, note } of rows) {
+      if (g.kind !== "card") continue;
+      const b = await prepare(g, () => no === homeNo && isHome()); if (!b) return;
+      body.replaceChildren(...b.list.map(i => el("img", { src: b.url[i], alt: cardName(i) + " 카드" })));
+      note.textContent = (summary(b.list) || "보낼 카드를 골라 주세요") + (E(g).pick ? "" : g.last ? " · 지난번과 같은 구성" : "") + (hasWeather() ? "" : " · 날씨 예보 없음");
+    }
+  })().catch(e => { log("미리 준비", e); toast("카드를 준비하지 못했습니다. 상태 점검을 확인해 주세요."); });
+}
+// 지난 글을 지금 날짜로 가져온다
+function reuse(h) {
+  const g = S.groups.find(x => x.id === h.gid && x.kind === (h.text ? "music" : "card")) || S.groups.find(x => x.kind === (h.text ? "music" : "card"));
+  if (!g) return toast("이 내용을 넣을 그룹이 없습니다. 그룹을 먼저 만들어 주세요.");
+  const c = current(g);
+  if (h.text) setE({ text: Object.assign({}, E(g).text, { [`${c.turn}.${c.sel}`]: h.body.replace(/\d+월 \d+일 [일월화수목금토]요일/, `${D.getMonth() + 1}월 ${D.getDate()}일 ${DAYS[D.getDay()]}요일`) }), own: h.song, song: "own" }, g);
+  else setE({ card: Object.assign({}, E(g).card, ...h.cards.map((x, i) => ({ [`${c.turn}.${i}`]: { q: x.q, a: x.a } }))), pick: h.list }, g);
+  S.cur = g.id; save(); render(); scrollTo(0, 0); toast("가져왔습니다. 날짜는 바꿨으니 나머지 글을 확인해 주세요.");
+}
+
 function bar(items) { $("#bar").replaceChildren(...items.map(([t, fn, main]) => el("button", { textContent: t, className: main ? "main" : "", onclick: fn }))); }
-const mark = () => { setE({ sent: new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }) }); render(); };
+// 보낸 것을 이력에 남기고, 다음 날 쓸 구성으로 기억한다
+function mark(g, list) {
+  const c = current(g), at = new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }), h = { d: ymd(D), at, gid: g.id, name: g.name };
+  if (g.kind === "music") { S.history.push(Object.assign(h, { text: c.full, body: c.body, song: { t: c.song.t, a: c.song.a, m: [], id: c.song.id } })); g.last = { sel: c.sel }; setE({ sent: at }, g); }
+  else {
+    const all = ALL.filter(i => list.includes(i) || (c.e.sentCards || []).includes(i)); // 같은 날 나눠 보낸 것은 합친다
+    S.history.push(Object.assign(h, { list, cards: c.cards.map(x => ({ q: x.q, a: x.a })) }));
+    const keep = picked(g); g.last = { sel: c.sel, wsel: c.wsel, pick: all }; setE({ sent: at, sentCards: all, pick: keep }, g);
+  }
+  render();
+}
 async function copyText(t, msg) {
   try { await navigator.clipboard.writeText(t); }
   catch (e) {
@@ -248,41 +342,41 @@ async function copyText(t, msg) {
   }
   if (msg) toast(msg); return true;
 }
-async function sendText() {
-  const text = current().full;
+async function sendText(g = group()) {
+  const text = current(g).full;
   if (navigator.share) {
-    try { await navigator.share({ text }); mark(); return; }
+    try { await navigator.share({ text }); mark(g); return; }
     catch (e) { if (e.name === "AbortError") return; log("공유", e); }
   }
-  if (await copyText(text, "이 기기는 바로 공유가 안 됩니다. 글을 복사했으니 단톡방에 붙여 넣으세요.")) mark();
+  if (await copyText(text, "이 기기는 바로 공유가 안 됩니다. 글을 복사했으니 단톡방에 붙여 넣으세요.")) mark(g);
 }
 const inKakao = /KAKAOTALK/i.test(navigator.userAgent);
 const canFiles = files => { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files })); } catch (e) { log("카드 공유 확인", e); return false; } };
 // 기기 형편을 기록에 같이 남겨 원인을 바로 알 수 있게 한다
 const deviceNote = files => `판 ${VERSION}, 파일 ${files.map(f => Math.round(f.size / 1024) + "KB").join("+")}, 공유 ${!!navigator.share}, 파일공유 ${canFiles(files)}, 카톡 안 ${inKakao}, ${navigator.userAgent}`;
-async function sendCards(which = picked()) {
-  if (!shots.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
-  const files = which.map(i => shots[i]).filter(Boolean);
+async function sendCards(which = picked(), g = group(), src = shots) {
+  if (!src.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
+  const files = which.map(i => src[i]).filter(Boolean);
   if (!files.length) return toast(which.length ? "이 날짜의 날씨 예보가 없습니다." : "보낼 카드를 하나 이상 골라 주세요.");
-  if (!canFiles(files)) { log("카드 공유", "이 브라우저는 그림 공유를 지원하지 않음. " + deviceNote(files)); return showCards(which, "이 화면에서는 그림을 바로 보낼 수 없습니다."); }
-  try { await navigator.share({ files }); log("카드 공유", "공유 창에 넘김. " + deviceNote(files)); mark(); }
+  if (!canFiles(files)) { log("카드 공유", "이 브라우저는 그림 공유를 지원하지 않음. " + deviceNote(files)); return showCards(which, src, "이 화면에서는 그림을 바로 보낼 수 없습니다."); }
+  try { await navigator.share({ files }); log("카드 공유", "공유 창에 넘김. " + deviceNote(files)); mark(g, which.filter(i => src[i])); }
   catch (e) {
     log("카드 공유", new Error(`${e.name}: ${e.message}. ${deviceNote(files)}`));
-    if (e.name !== "AbortError") showCards(which, "공유 창이 열리지 않았습니다.");
+    if (e.name !== "AbortError") await showCards(which, src, "공유 창이 열리지 않았습니다.");
   }
 }
-function showCards(which, why) {
-  const pics = document.querySelectorAll("#cards canvas, #weathers canvas");
+async function showCards(which, src, why) {
+  const list = which.filter(i => src[i]), pics = await Promise.all(list.map(i => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(src[i]); })));
   $("#cWhy").textContent = why + (inKakao ? " 카톡 안에서 열린 화면이라 그렇습니다. 아래 단추로 인터넷 앱에서 열어 주세요." : " 그림을 길게 눌러 저장하거나 공유하세요.");
   $("#cOut").hidden = !inKakao;
-  $("#cPics").replaceChildren(...which.filter(i => shots[i]).map(i => el("figure", {}, el("img", { src: pics[i].toDataURL("image/png"), alt: cardName(i) + " 카드" }), el("button", { type: "button", textContent: "저장", onclick: () => download(i) }))));
+  $("#cPics").replaceChildren(...list.map((i, k) => el("figure", {}, el("img", { src: pics[k], alt: cardName(i) + " 카드" }), el("button", { type: "button", textContent: "저장", onclick: () => download(i, src) }))));
   $("#dCards").showModal();
 }
 $("#cOut").onclick = () => { location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href); };
-async function download(i) {
-  if (!shots.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
+async function download(i, src = shots) {
+  if (!src.ready) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
   if (!shots[i]) return toast("이 날짜의 날씨 예보가 없습니다.");
-  const u = URL.createObjectURL(shots[i]), a = el("a", { href: u, download: shots[i].name }); document.body.append(a); a.click(); a.remove();
+  const u = URL.createObjectURL(src[i]), a = el("a", { href: u, download: src[i].name }); document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 10000); await new Promise(r => setTimeout(r, 350)); toast("저장했습니다. 내려받기 폴더를 확인하세요.");
 }
 async function copyImage(i) {
@@ -294,9 +388,9 @@ async function copyImage(i) {
 
 $("#photo").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try { photo = await createImageBitmap(f); render(); } catch (x) { log("사진 열기", x); toast("이 사진은 열 수 없습니다. JPG나 PNG로 넣어 주세요."); }
+  try { photos[ekey()] = await createImageBitmap(f); render(); } catch (x) { log("사진 열기", x); toast("이 사진은 열 수 없습니다. JPG나 PNG로 넣어 주세요."); }
 };
-const go = n => { D = plus(D, n); photo = null; render(); };
+const go = n => { D = plus(D, n); render(); };
 $("#prev").onclick = () => go(-1); $("#next").onclick = () => go(1); $("#today").onclick = () => { D = today(); render(); };
 
 /* 그룹 */
@@ -309,7 +403,7 @@ $("#addGroup").onclick = () => openGroup(null); $("#editGroup").onclick = () => 
 $("#gSave").onclick = () => {
   const name = $("#gName").value.trim(), kind = document.querySelector("input[name=kind]:checked").value;
   if (!name) return toast("그룹 이름을 적어 주세요.");
-  if (editing) { if (editing.kind !== kind) for (const k in S.edits) if (k.endsWith("|" + editing.id)) delete S.edits[k]; Object.assign(editing, { name, kind }); }
+  if (editing) { if (editing.kind !== kind) for (const k in S.edits) if (k.endsWith("|" + editing.id)) delete S.edits[k]; if (editing.kind !== kind) delete editing.last; Object.assign(editing, { name, kind }); }
   else { const id = "g" + Date.now(); S.groups.push({ id, name, kind }); S.cur = id; }
   save(); $("#dGroup").close(); render();
 };
