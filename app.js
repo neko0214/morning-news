@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 6;
+const VERSION = 7;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -277,9 +277,11 @@ function sendGroup(g) {
   if (!b || b.day !== ymd(D)) return toast("카드를 그리고 있습니다. 잠시 뒤 다시 눌러 주세요.");
   return sendCards(b.list, g, b);
 }
+const roomsOf = g => Array.isArray(g.rooms) ? g.rooms : [];
+const roomLine = g => roomsOf(g).length ? `보낼 방 ${roomsOf(g).length}곳: ${roomsOf(g).join(", ")}` : "";
 function homeBar() {
   const left = S.groups.filter(g => !E(g).sent), n = S.groups.length;
-  if (left.length) bar([[`${left[0].name} 보내기 (${n - left.length + 1}/${n})`, () => sendGroup(left[0]), 1]]);
+  if (left.length) bar([[`${left[0].name} 보내기 (${n - left.length + 1}/${n})`, () => sendGroup(left[0]), 1]], left[0]);
   else { bar([["모두 보냈습니다", () => {}, 1]]); $("#bar button").disabled = true; }
 }
 function renderHome() {
@@ -288,13 +290,13 @@ function renderHome() {
   const rows = S.groups.map(g => {
     const e = E(g), c = current(g), body = g.kind === "music" ? el("p", { className: "peek", textContent: c.full }) : el("div", { className: "thumbs" });
     const note = el("p", { className: "note", textContent: g.kind === "music" ? "글과 노래" : "카드를 그리고 있습니다." });
-    const row = el("section", { className: "send" }, el("div", {}, el("h2", { textContent: g.name }), note), body,
-      el("div", { className: "acts" }, el("button", { className: e.sent ? "" : "main", textContent: e.sent ? "다시 보내기" : "보내기", onclick: () => sendGroup(g) }), el("button", { textContent: "고치기", onclick: () => { S.cur = g.id; save(); render(); scrollTo(0, 0); } }), ...(e.sent ? [el("span", { className: "done", textContent: `${e.sent}에 보냄` })] : [])));
+    const row = el("section", { className: "send" }, el("div", {}, el("h2", { textContent: g.name }), note, el("p", { className: "rooms", textContent: roomLine(g) || "보낼 방 명단이 비어 있습니다." })), body,
+      el("div", { className: "acts" }, el("button", { className: e.sent ? "" : "main", textContent: e.sent ? "다시 보내기" : "보내기", onclick: () => sendGroup(g) }), el("button", { textContent: "고치기", onclick: () => { S.cur = g.id; save(); render(); scrollTo(0, 0); } }), el("button", { className: "roomBtn", textContent: "방 명단", onclick: () => openRooms(g) }), ...(e.sent ? [el("span", { className: "done", textContent: `${e.sent}에 보냄` })] : [])));
     row.dataset.g = g.id; return { g, row, body, note };
   });
   const hist = S.history.slice(-60).reverse().map(h => {
     const what = h.text ? h.text.split("\n").find(x => x.startsWith("“")) || h.text.split("\n")[0] : summary(h.list);
-    return el("details", { className: "past" }, el("summary", {}, el("b", { textContent: h.name }), el("span", { textContent: `${+h.d.slice(5, 7)}월 ${+h.d.slice(8)}일 ${h.at}` }), el("small", { textContent: what })),
+    return el("details", { className: "past" }, el("summary", {}, el("b", { textContent: h.name }), el("span", { textContent: `${+h.d.slice(5, 7)}월 ${+h.d.slice(8)}일 ${h.at}` }), el("small", { textContent: what }), ...(h.rooms && h.rooms.length ? [el("small", { textContent: "방: " + h.rooms.join(", ") })] : [])),
       el("p", { className: "peek all", textContent: h.text || h.cards.filter((x, i) => h.list.includes(i)).map(x => x.q + (x.a ? `\n- ${x.a}` : "")).concat(h.list.filter(i => i > 2).map(i => "날씨 카드: " + cardName(i))).join("\n\n") }),
       el("div", { className: "acts" }, el("button", { textContent: "가져와서 고치기", onclick: () => reuse(h) }), el("button", { className: "text danger", textContent: "이력에서 빼기", onclick: () => { S.history = S.history.filter(x => x !== h); save(); render(); } })));
   });
@@ -310,6 +312,22 @@ function renderHome() {
     }
   })().catch(e => { log("미리 준비", e); toast("카드를 준비하지 못했습니다. 상태 점검을 확인해 주세요."); });
 }
+/* 보낼 방 명단: 카톡에서 체크할 방을 잊지 않게 적어 둔다 */
+let roomG = null;
+function setRooms(list) { roomG.rooms = [...new Set(list.map(x => x.trim().slice(0, 30)).filter(Boolean))]; save(); drawRooms(); }
+function drawRooms() {
+  const r = roomsOf(roomG);
+  $("#rHint").textContent = `'${roomG.name}'을 보낼 때 카톡에서 체크할 방입니다. 다음 날에도 그대로 남습니다.`;
+  $("#rList").replaceChildren(...(r.length ? r.map(n => { const b = el("button", { type: "button", textContent: "빼기", onclick: () => setRooms(r.filter(x => x !== n)) }); b.setAttribute("aria-label", n + " 빼기"); return el("div", {}, el("b", { textContent: n }), b); }) : [el("p", { textContent: "아직 없습니다." })]));
+  // 다른 그룹에 적은 방 이름도 눌러서 더할 수 있다
+  const names = [...new Set([...S.groups.flatMap(roomsOf), ...NAMES])].filter(n => !r.includes(n)).slice(0, 16);
+  $("#rChips").replaceChildren(...names.map(n => el("button", { type: "button", textContent: n, onclick: () => setRooms([...r, n]) })));
+}
+function openRooms(g) { roomG = g; $("#rText").value = ""; drawRooms(); $("#dRooms").showModal(); }
+const addTyped = () => { const t = $("#rText"); if (t.value.trim()) setRooms([...roomsOf(roomG), ...t.value.split(/[,，\n]/)]); t.value = ""; };
+$("#rAdd").onclick = addTyped;
+$("#rClose").onclick = () => { addTyped(); $("#dRooms").close(); };
+$("#dRooms").addEventListener("close", () => render());
 // 지난 글을 지금 날짜로 가져온다
 function reuse(h) {
   const g = S.groups.find(x => x.id === h.gid && x.kind === (h.text ? "music" : "card")) || S.groups.find(x => x.kind === (h.text ? "music" : "card"));
@@ -320,10 +338,10 @@ function reuse(h) {
   S.cur = g.id; save(); render(); scrollTo(0, 0); toast("가져왔습니다. 날짜는 바꿨으니 나머지 글을 확인해 주세요.");
 }
 
-function bar(items) { $("#bar").replaceChildren(...items.map(([t, fn, main]) => el("button", { textContent: t, className: main ? "main" : "", onclick: fn }))); }
+function bar(items, g = isHome() ? null : group()) { const line = g && roomLine(g); $("#bar").replaceChildren(...(line ? [el("p", { textContent: line })] : []), ...items.map(([t, fn, main]) => el("button", { textContent: t, className: main ? "main" : "", onclick: fn }))); }
 // 보낸 것을 이력에 남기고, 다음 날 쓸 구성으로 기억한다
 function mark(g, list) {
-  const c = current(g), at = new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }), h = { d: ymd(D), at, gid: g.id, name: g.name };
+  const c = current(g), at = new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }), h = { d: ymd(D), at, gid: g.id, name: g.name, rooms: [...roomsOf(g)] };
   if (g.kind === "music") { S.history.push(Object.assign(h, { text: c.full, body: c.body, song: { t: c.song.t, a: c.song.a, m: [], id: c.song.id } })); g.last = { sel: c.sel }; setE({ sent: at }, g); }
   else {
     const all = ALL.filter(i => list.includes(i) || (c.e.sentCards || []).includes(i)); // 같은 날 나눠 보낸 것은 합친다

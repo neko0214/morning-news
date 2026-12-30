@@ -40,6 +40,16 @@
   <div class="row"><button type="button" id="gDel" class="danger">그룹 삭제</button><span></span><button value="no" id="gClose">닫기</button><button type="button" id="gSave" class="main">저장</button></div>
 </form></dialog>
 
+<dialog id="dRooms"><form method="dialog">
+  <h2>보낼 방 명단</h2>
+  <p id="rHint"></p>
+  <div id="rList"></div>
+  <h3>눌러서 더하기</h3>
+  <div id="rChips"></div>
+  <label>직접 적기 (여러 개는 쉼표나 줄바꿈으로)<textarea id="rText" rows="2"></textarea></label>
+  <div class="row"><button type="button" id="rAdd">명단에 더하기</button><span></span><button type="button" id="rClose" class="main">다 됐습니다</button></div>
+</form></dialog>
+
 <dialog id="dDel"><form method="dialog">
   <h2>그룹 삭제</h2>
   <p id="dHint"></p>
