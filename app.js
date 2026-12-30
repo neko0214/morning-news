@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 12;
+const VERSION = 13;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -27,6 +27,19 @@ function parseStore(raw) {
 let S;
 try { S = parseStore(localStorage.getItem(KEY)); }
 catch (e) { log("저장 읽기", e); try { localStorage.setItem(KEY + ".broken", localStorage.getItem(KEY)); } catch {} S = DEFAULT(); }
+// 늘 두 가지만 보인다. 예전에 추가한 그룹은 지우지 않고 S.hidden에 남긴다
+function onlyTwo(s) {
+  const keep = [];
+  for (const b of DEFAULT().groups) {
+    const g = s.groups.find(x => x.id === b.id && x.kind === b.kind) || s.groups.find(x => x.kind === b.kind) || Object.assign(b, s.groups.some(x => x.id === b.id) ? { id: b.id + "n" } : {});
+    const name = b.kind === "music" ? "글귀와 노래" : "카드와 날씨";
+    if (g.name !== name) { g.oldName = g.name; g.name = name; }
+    keep.push(g);
+  }
+  s.hidden = [...(s.hidden || []), ...s.groups.filter(g => !keep.includes(g))]; s.groups = keep;
+  return s;
+}
+onlyTwo(S);
 S.cur = "home";
 function save() {
   const keep = Object.keys(S.edits).sort().slice(-200); // 지난 수정은 200개까지만
@@ -206,7 +219,7 @@ function render() {
   $("#wd").textContent = `${DAYS[D.getDay()]}요일 · 음력 ${l.leap ? "윤" : ""}${l.m}월 ${l.d}일` + (diff === 0 ? " · 오늘" : diff === 1 ? " · 내일" : "");
   $("#today").hidden = diff === 0;
   const done = S.groups.filter(g => E(g).sent).length, first = el("button", { id: "goHome", onclick: () => { S.cur = "home"; save(); render(); } }, "오늘 보내기", el("small", { textContent: `${S.groups.length}곳 중 ${done}곳 보냄` }));
-  first.setAttribute("aria-current", isHome()); $("#editGroup").hidden = isHome();
+  first.setAttribute("aria-current", isHome());
   $("#groups").replaceChildren(first, ...S.groups.map(g => {
     const sent = E(g).sent;
     const b = el("button", { onclick: () => { S.cur = g.id; save(); render(); } }, g.name, el("small", { textContent: (sent ? `${sent}에 보냄` : g.kind === "music" ? "글과 노래" : "명언과 날씨 카드") }));
@@ -355,7 +368,7 @@ function renderHome() {
       el("div", { className: "acts" }, el("button", { textContent: "가져와서 고치기", onclick: () => reuse(h) }), el("button", { className: "text danger", textContent: "이력에서 빼기", onclick: () => { S.history = S.history.filter(x => x !== h); save(); render(); } })));
   });
   $("#main").replaceChildren(el("p", { className: "lead", textContent: diff === 0 ? "오늘 보낼 것이 준비돼 있습니다. 아래 단추를 누르고 단톡방만 고르세요." : `${D.getMonth() + 1}월 ${D.getDate()}일에 보낼 내용입니다.` }), ...rows.map(r => r.row),
-    el("section", { id: "history" }, el("h2", { textContent: "보낸 이력" }), ...(hist.length ? hist : [el("p", { textContent: "아직 없습니다. 보내기를 누르면 그룹별로 여기에 쌓입니다." })])));
+    el("section", { id: "history" }, el("h2", { textContent: "보낸 이력" }), ...(hist.length ? hist : [el("p", { textContent: "아직 없습니다. 보내기를 누르면 여기에 쌓입니다." })])));
   homeBar();
   (async () => {
     for (const { g, body, note } of rows) {
@@ -369,7 +382,7 @@ function renderHome() {
 // 지난 글을 지금 날짜로 가져온다
 function reuse(h) {
   const g = S.groups.find(x => x.id === h.gid && x.kind === (h.text ? "music" : "card")) || S.groups.find(x => x.kind === (h.text ? "music" : "card"));
-  if (!g) return toast("이 내용을 넣을 그룹이 없습니다. 그룹을 먼저 만들어 주세요.");
+  if (!g) return toast("이 내용을 넣을 곳이 없습니다.");
   const c = current(g);
   if (h.text) setE({ text: Object.assign({}, E(g).text, { [`${c.turn}.${c.sel}`]: h.body.replace(/\d+월 \d+일 [일월화수목금토]요일/, `${D.getMonth() + 1}월 ${D.getDate()}일 ${DAYS[D.getDay()]}요일`).replace(h.hello || "\0", () => hello(D)) }), own: h.song, song: "own" }, g);
   else setE({ card: Object.assign({}, E(g).card, ...h.cards.map((x, i) => ({ [`${c.turn}.${i}`]: { q: x.q, a: x.a } }))), pick: h.list }, g);
@@ -448,61 +461,6 @@ $("#photo").onchange = async e => {
 };
 const go = n => { D = plus(D, n); render(); };
 $("#prev").onclick = () => go(-1); $("#next").onclick = () => go(1); $("#today").onclick = () => { D = today(); render(); };
-
-/* 그룹 */
-let editing = null, idNo = 0;
-const NAMES = ["가족방", "친구방", "동창회", "직장", "동호회", "모임", "이웃", "고객"];
-// 같은 이름이 있으면 뒤에 번호를 붙인다
-function freeName(base) { let n = base, k = 2; while (S.groups.some(g => g.name === n)) n = `${base} ${k++}`; return n; }
-function addGroup(base, kind) { const g = { id: `g${Date.now()}-${++idNo}`, name: freeName(base), kind }; S.groups.push(g); save(); return g; }
-const kindNow = () => document.querySelector("input[name=kind]:checked").value;
-function chips() {
-  $("#gChips").replaceChildren(...NAMES.map(n => {
-    const have = S.groups.filter(g => g.name === n || g.name.startsWith(n + " ")).length;
-    return el("button", { type: "button", textContent: n + (!editing && have ? ` (${have})` : ""), onclick: () => {
-      if (editing) { $("#gName").value = n; return; }
-      const g = addGroup(n, kindNow()); chips(); render(); toast(`'${g.name}' 그룹을 추가했습니다.`);
-    } });
-  }));
-}
-function openGroup(g) {
-  editing = g; $("#gTitle").textContent = g ? "그룹 고치기" : "그룹 추가"; $("#gName").value = g ? g.name : ""; $("#gDel").hidden = !g || S.groups.length < 2;
-  $("#gHint").textContent = g ? "이름을 누르거나 아래에 직접 적으세요." : "이름을 누르면 바로 추가됩니다. 여러 개를 이어서 눌러도 됩니다.";
-  $("#gLabel").textContent = g ? "그룹 이름" : "다른 이름으로 추가 (비워 두면 자동으로 붙습니다)"; $("#gSave").textContent = g ? "저장" : "추가"; chips();
-  document.querySelector(`input[name=kind][value=${g ? g.kind : "music"}]`).checked = true; $("#dGroup").showModal();
-}
-$("#addGroup").onclick = () => openGroup(null); $("#editGroup").onclick = () => openGroup(group());
-$("#gSave").onclick = () => {
-  const name = $("#gName").value.trim(), kind = kindNow();
-  if (!name && editing) return toast("그룹 이름을 적어 주세요.");
-  if (editing) { if (editing.kind !== kind) for (const k in S.edits) if (k.endsWith("|" + editing.id)) delete S.edits[k]; if (editing.kind !== kind) delete editing.last; Object.assign(editing, { name, kind }); }
-  else { const g = addGroup(name || "단톡방", kind); if (!isHome()) S.cur = g.id; toast(`'${g.name}' 그룹을 추가했습니다.`); }
-  save(); $("#dGroup").close(); render();
-};
-$("#gName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#gSave").click(); } };
-$("#gDel").onclick = () => { if (!confirm(`'${editing.name}' 그룹을 지울까요?`)) return; S.groups = S.groups.filter(g => g !== editing); S.cur = "home"; save(); $("#dGroup").close(); render(); };
-
-/* 여러 그룹 한 번에 삭제 */
-function delState() {
-  const boxes = [...document.querySelectorAll("#dList input")], n = boxes.filter(b => b.checked).length, all = n === boxes.length;
-  $("#dAll").checked = all; $("#dAll").indeterminate = n > 0 && !all;
-  $("#dGo").textContent = n ? `고른 ${n}개 삭제` : "삭제"; $("#dGo").disabled = !n || all;
-  $("#dHint").textContent = all ? "그룹은 하나 이상 있어야 합니다. 남길 그룹의 체크를 풀어 주세요." : "지울 그룹을 고르세요. 보낸 이력은 그대로 남습니다.";
-}
-$("#delGroups").onclick = () => {
-  $("#dList").replaceChildren(...S.groups.map(g => { const b = el("input", { type: "checkbox", value: g.id, onchange: delState }); return el("label", { className: "opt" }, b, el("span", {}, g.name, el("small", { textContent: g.kind === "music" ? "글과 노래" : "명언과 날씨 카드" }))); }));
-  delState(); $("#dDel").showModal();
-};
-$("#dAll").onchange = e => { document.querySelectorAll("#dList input").forEach(b => { b.checked = e.target.checked; }); delState(); };
-$("#dGo").onclick = () => {
-  const ids = [...document.querySelectorAll("#dList input:checked")].map(b => b.value), gone = S.groups.filter(g => ids.includes(g.id));
-  if (!gone.length || gone.length === S.groups.length) return;
-  if (!confirm(`그룹 ${gone.length}개를 지울까요?\n${gone.map(g => g.name).join(", ")}`)) return;
-  S.groups = S.groups.filter(g => !ids.includes(g.id));
-  for (const k in S.edits) if (ids.includes(k.split("|")[1])) delete S.edits[k];
-  if (ids.includes(S.cur)) S.cur = "home";
-  save(); $("#dDel").close(); render(); toast(`그룹 ${gone.length}개를 지웠습니다.`);
-};
 
 /* 상태 점검: 고칠 수 있는 것은 그 자리에서 다시 해 본다 */
 async function healthCheck() {
