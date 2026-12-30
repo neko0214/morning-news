@@ -31,11 +31,13 @@
 
 <dialog id="dGroup"><form method="dialog">
   <h2 id="gTitle">그룹 추가</h2>
-  <label>그룹 이름<input id="gName" maxlength="20" placeholder="예: 가족방"></label>
   <fieldset id="gKind"><legend>보낼 것</legend>
-    <label class="opt"><input type="radio" name="kind" value="music" checked>글귀와 노래</label>
-    <label class="opt"><input type="radio" name="kind" value="card">명언 카드와 날씨 카드</label></fieldset>
-  <div class="row"><button type="button" id="gDel" class="danger">그룹 삭제</button><span></span><button value="no">닫기</button><button type="button" id="gSave" class="main">저장</button></div>
+    <div class="kinds"><label class="opt"><input type="radio" name="kind" value="music" checked>글귀와 노래</label>
+    <label class="opt"><input type="radio" name="kind" value="card">명언과 날씨 카드</label></div></fieldset>
+  <p id="gHint"></p>
+  <div id="gChips"></div>
+  <label><span id="gLabel">그룹 이름</span><input id="gName" maxlength="20"></label>
+  <div class="row"><button type="button" id="gDel" class="danger">그룹 삭제</button><span></span><button value="no" id="gClose">닫기</button><button type="button" id="gSave" class="main">저장</button></div>
 </form></dialog>
 
 <dialog id="dLog"><form method="dialog">

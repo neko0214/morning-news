@@ -69,6 +69,10 @@ label input,label textarea{font-weight:400;margin-top:4px}
 #toast.on{opacity:1}
 dialog{border:0;border-radius:12px;background:var(--paper);color:var(--text);padding:24px;width:min(560px,calc(100vw - 32px));margin:auto;max-height:86vh}
 dialog::backdrop{background:#0007}
+#gHint{margin:16px 0 8px}
+#gChips{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+#gChips button{font-weight:600;min-height:52px}
+.kinds{display:flex;flex-wrap:wrap;gap:0 24px}
 fieldset{border:0;padding:0;margin-top:16px}legend{font-weight:600}
 .opt{display:flex;gap:10px;align-items:center;font-weight:400;min-height:40px;margin:0}
 .row{display:flex;gap:8px;margin-top:20px;flex-wrap:wrap}.row span{flex:1}

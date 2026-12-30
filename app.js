@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
-const VERSION = 4;
+const VERSION = 5;
 /* 오류 기록: 짐작하지 않고 실제 메시지를 남긴다 */
 const LOGKEY = "morning.log";
 function log(where, err) {
@@ -394,21 +394,37 @@ const go = n => { D = plus(D, n); render(); };
 $("#prev").onclick = () => go(-1); $("#next").onclick = () => go(1); $("#today").onclick = () => { D = today(); render(); };
 
 /* 그룹 */
-let editing = null;
+let editing = null, idNo = 0;
+const NAMES = ["가족방", "친구방", "동창회", "직장", "동호회", "모임", "이웃", "고객"];
+// 같은 이름이 있으면 뒤에 번호를 붙인다
+function freeName(base) { let n = base, k = 2; while (S.groups.some(g => g.name === n)) n = `${base} ${k++}`; return n; }
+function addGroup(base, kind) { const g = { id: `g${Date.now()}-${++idNo}`, name: freeName(base), kind }; S.groups.push(g); save(); return g; }
+const kindNow = () => document.querySelector("input[name=kind]:checked").value;
+function chips() {
+  $("#gChips").replaceChildren(...NAMES.map(n => {
+    const have = S.groups.filter(g => g.name === n || g.name.startsWith(n + " ")).length;
+    return el("button", { type: "button", textContent: n + (!editing && have ? ` (${have})` : ""), onclick: () => {
+      if (editing) { $("#gName").value = n; return; }
+      const g = addGroup(n, kindNow()); chips(); render(); toast(`'${g.name}' 그룹을 추가했습니다.`);
+    } });
+  }));
+}
 function openGroup(g) {
   editing = g; $("#gTitle").textContent = g ? "그룹 고치기" : "그룹 추가"; $("#gName").value = g ? g.name : ""; $("#gDel").hidden = !g || S.groups.length < 2;
+  $("#gHint").textContent = g ? "이름을 누르거나 아래에 직접 적으세요." : "이름을 누르면 바로 추가됩니다. 여러 개를 이어서 눌러도 됩니다.";
+  $("#gLabel").textContent = g ? "그룹 이름" : "다른 이름으로 추가 (비워 두면 자동으로 붙습니다)"; $("#gSave").textContent = g ? "저장" : "추가"; chips();
   document.querySelector(`input[name=kind][value=${g ? g.kind : "music"}]`).checked = true; $("#dGroup").showModal();
 }
 $("#addGroup").onclick = () => openGroup(null); $("#editGroup").onclick = () => openGroup(group());
 $("#gSave").onclick = () => {
-  const name = $("#gName").value.trim(), kind = document.querySelector("input[name=kind]:checked").value;
-  if (!name) return toast("그룹 이름을 적어 주세요.");
+  const name = $("#gName").value.trim(), kind = kindNow();
+  if (!name && editing) return toast("그룹 이름을 적어 주세요.");
   if (editing) { if (editing.kind !== kind) for (const k in S.edits) if (k.endsWith("|" + editing.id)) delete S.edits[k]; if (editing.kind !== kind) delete editing.last; Object.assign(editing, { name, kind }); }
-  else { const id = "g" + Date.now(); S.groups.push({ id, name, kind }); S.cur = id; }
+  else { const g = addGroup(name || "단톡방", kind); if (!isHome()) S.cur = g.id; toast(`'${g.name}' 그룹을 추가했습니다.`); }
   save(); $("#dGroup").close(); render();
 };
 $("#gName").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#gSave").click(); } };
-$("#gDel").onclick = () => { if (!confirm(`'${editing.name}' 그룹을 지울까요?`)) return; S.groups = S.groups.filter(g => g !== editing); S.cur = S.groups[0].id; save(); $("#dGroup").close(); render(); };
+$("#gDel").onclick = () => { if (!confirm(`'${editing.name}' 그룹을 지울까요?`)) return; S.groups = S.groups.filter(g => g !== editing); S.cur = "home"; save(); $("#dGroup").close(); render(); };
 
 /* 상태 점검: 고칠 수 있는 것은 그 자리에서 다시 해 본다 */
 async function healthCheck() {
